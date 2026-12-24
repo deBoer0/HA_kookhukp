@@ -135,6 +135,11 @@ UPDATE product SET unit = 'g'
 UPDATE product SET teaspoon = teaspoon_of(name) WHERE unit = 'g';
 """
 
+# A variant is a complete recipe that belongs to another one, the main recipe.
+VARIANTS_SCHEMA = """
+ALTER TABLE recipe ADD COLUMN variant_of TEXT REFERENCES recipe (id);
+"""
+
 _UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
 
 _PRODUCT_FIELDS = {
@@ -208,6 +213,8 @@ SAVE_RECIPE = {
     vol.Required("base_rev"): REV,
     vol.Required("recipe"): {
         vol.Required("name"): NAME,
+        # The main recipe. An older app does not send this, and it then stays.
+        vol.Optional("variant_of"): vol.Any(None, ID),
         vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
         vol.Required("minutes"): vol.Any(None, vol.All(int, vol.Range(1, 10000))),
         vol.Required("method"): vol.All(str, vol.Strip, vol.Length(max=20000)),
@@ -363,6 +370,7 @@ class Cookbook:
                 return {"products": [], "recipes": [current]}
 
             self._check_parts(recipe_id, recipe)
+            self._check_variant(recipe_id, recipe)
             self._write_new_products(missing)
             products, parts = self._restore_ingredients(recipe)
             self._write_recipe(recipe_id, recipe, user_id)
@@ -403,6 +411,18 @@ class Cookbook:
             if part_id not in seen:
                 seen.add(part_id)
                 parts += _part_ids(existing(self._recipe(part_id)))
+
+    def _check_variant(self, recipe_id: str, recipe: dict[str, Any]) -> None:
+        """Refuse a variant of a variant, so that all of them have one main recipe."""
+        main_id = recipe.get("variant_of")
+        if main_id is None:
+            return
+        has_variants = self._db.conn.execute(
+            "SELECT 1 FROM recipe WHERE variant_of = ?", (recipe_id,)
+        ).fetchone()
+        main = existing(self._recipe(main_id)) if main_id != recipe_id else None
+        if main is None or main["variant_of"] is not None or has_variants:
+            raise RefusedError("cycle", "This cannot be a variant of that recipe")
 
     def _restore_ingredients(
         self, recipe: dict[str, Any]
@@ -558,6 +578,11 @@ class Cookbook:
                 self._db.next_rev(),
             ),
         )
+        if "variant_of" in recipe:
+            conn.execute(
+                "UPDATE recipe SET variant_of = ? WHERE id = ?",
+                (recipe["variant_of"], recipe_id),
+            )
         conn.execute("DELETE FROM recipe_ingredient WHERE recipe_id = ?", (recipe_id,))
         conn.executemany(
             "INSERT INTO recipe_ingredient VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -639,6 +664,7 @@ class Cookbook:
         return {
             "id": row["id"],
             "name": row["name"],
+            "variant_of": row["variant_of"],
             "servings": row["servings"],
             "minutes": row["minutes"],
             "method": row["method"],

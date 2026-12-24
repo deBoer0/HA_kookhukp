@@ -3,6 +3,7 @@ import { formatAmount } from "./amounts";
 import { byId, type CookbookRows, type Recipe } from "./model";
 import { flatten } from "./parts";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
+import { familyOf, mainRecipes } from "./variants";
 
 /** What to tell when saving fails for a reason that is the same everywhere. */
 export const requestProblem = (code: string) =>
@@ -41,8 +42,17 @@ export function Recipes() {
     cookbook?.products.map((row) => [row.id, normalize([row.name, ...row.aliases].join("\n"))]),
   );
   const recipes = byId(cookbook?.recipes ?? []);
-  const found =
-    cookbook?.recipes.filter((recipe) => matches(recipe, words, productText, recipes)) ?? [];
+  // Someone who searches may be looking for a variant.
+  const listed = words.length ? (cookbook?.recipes ?? []) : mainRecipes(cookbook?.recipes ?? []);
+  const found = listed.filter((recipe) => matches(recipe, words, productText, recipes));
+  const variantText = (recipe: Recipe) => {
+    if (recipe.variant_of) {
+      const main = recipes.get(recipe.variant_of);
+      return main && `variant van ${main.name}`;
+    }
+    const count = familyOf(recipe, cookbook?.recipes ?? []).length - 1;
+    return count > 0 && (count === 1 ? "1 variant" : `${count} varianten`);
+  };
 
   return (
     <>
@@ -89,7 +99,11 @@ export function Recipes() {
                   <LinkRow
                     key={recipe.id}
                     title={recipe.name}
-                    details={[recipe.minutes && `${recipe.minutes} min`, servings(recipe.servings)]}
+                    details={[
+                      recipe.minutes && `${recipe.minutes} min`,
+                      servings(recipe.servings),
+                      variantText(recipe),
+                    ]}
                     onClick={() => navigate({ page: "recipe", id: recipe.id })}
                   />
                 ))}
@@ -104,7 +118,7 @@ export function Recipes() {
 
 interface LinkRowProps {
   title: string;
-  details: (string | number | null | false)[];
+  details: (string | number | null | undefined | false)[];
   onClick: () => void;
 }
 
@@ -174,6 +188,7 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
   };
 
   const count = wanted ?? recipe.servings;
+  const family = familyOf(recipe, state.cookbook.recipes);
   const usedIn = state.cookbook.recipes.filter((other) =>
     other.ingredients.some((line) => line.part_id === id),
   );
@@ -204,6 +219,24 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
           </p>
         )}
 
+        {family.length > 1 && (
+          <div className="chips" role="group" aria-label="Varianten">
+            {family.map((other) => (
+              <button
+                key={other.id}
+                type="button"
+                className="chip"
+                aria-pressed={other.id === id}
+                onClick={() =>
+                  navigate({ page: "recipe", id: other.id, servings: wanted ?? undefined }, true)
+                }
+              >
+                {other.name}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="section-head">
           <h2>Ingrediënten</h2>
           <Stepper value={count} onChange={setWanted} />
@@ -218,13 +251,22 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
         )}
         <Ingredients recipe={recipe} cookbook={state.cookbook} factor={count / recipe.servings} />
 
-        <button
-          type="button"
-          className="secondary spaced"
-          onClick={() => navigate({ page: "edit-meal", recipe: id })}
-        >
-          In de planning zetten
-        </button>
+        <div className="chips spaced">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => navigate({ page: "edit-meal", recipe: id })}
+          >
+            In de planning zetten
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => navigate({ page: "edit-recipe", copy: id })}
+          >
+            Variant maken
+          </button>
+        </div>
 
         <h2 className="spaced">Bereiding</h2>
         {steps.length === 0 && <p className="hint">Er is geen bereiding ingevuld.</p>}

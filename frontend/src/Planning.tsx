@@ -12,12 +12,14 @@ import {
   type Meal,
   newId,
   type Product,
+  type Recipe,
   type Slot,
 } from "./model";
 import { collectNeeds, formatNeed, isShort, type Need, suggestPurchase } from "./needs";
 import { addToList, EditPurchase, findItem, pick } from "./purchase";
 import { requestProblem, servings, Stepper } from "./Recipes";
-import { Header, Icon, icons, NoData, useShell } from "./shell";
+import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
+import { familyOf, mainRecipes, usualVariant } from "./variants";
 import { formatRounded, formatTotal, isLastOpened, totalOf } from "./lots";
 import { ThawLine, ThawTime, thawDeadline, thawNames } from "./thaw";
 
@@ -248,11 +250,10 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
 
 interface EditMealProps {
   id?: string;
-  date?: string;
-  recipe?: string;
+  start: MealStart;
 }
 
-export function EditMeal({ id, date, recipe }: EditMealProps) {
+export function EditMeal({ id, start }: EditMealProps) {
   const { state } = useShell();
   const meal = state.cookbook?.meals.find((row) => row.id === id);
   if (!state.cookbook || (id && !meal)) {
@@ -265,33 +266,34 @@ export function EditMeal({ id, date, recipe }: EditMealProps) {
       </>
     );
   }
-  return <MealForm meal={meal} date={date} recipeId={recipe} cookbook={state.cookbook} />;
+  return <MealForm meal={meal} start={start} cookbook={state.cookbook} />;
 }
 
 interface MealFormProps {
   meal?: Meal;
-  date?: string;
-  recipeId?: string;
+  start: MealStart;
   cookbook: CookbookRows;
 }
 
 type Dish = Pick<Meal, "recipe_id" | "name">;
 
-function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
-  const { state, sync, showToast, back } = useShell();
+function MealForm({ meal, start, cookbook }: MealFormProps) {
+  const { state, sync, showToast, navigate, back } = useShell();
   const [id] = useState(() => meal?.id ?? newId());
   const [baseRev] = useState(meal?.rev ?? 0);
-  const [day, setDay] = useState(meal?.date ?? date ?? today());
-  const [slot, setSlot] = useState<Slot>(meal?.slot ?? "dinner");
+  const [day, setDay] = useState(start.date ?? meal?.date ?? today());
+  const [slot, setSlot] = useState<Slot>(start.slot ?? meal?.slot ?? "dinner");
   const [dish, setDish] = useState<Dish | null>(() => {
-    const recipe = cookbook.recipes.find((row) => row.id === recipeId);
-    return meal
-      ? { recipe_id: meal.recipe_id, name: meal.name }
-      : recipe
-        ? { recipe_id: recipe.id, name: recipe.name }
+    const recipe =
+      cookbook.recipes.find((row) => row.id === start.variant) ??
+      cookbook.recipes.find((row) => row.id === start.recipe);
+    return recipe
+      ? { recipe_id: recipe.id, name: recipe.name }
+      : meal
+        ? { recipe_id: meal.recipe_id, name: meal.name }
         : null;
   });
-  const [count, setCount] = useState<number | null>(meal?.servings ?? null);
+  const [count, setCount] = useState<number | null>(start.servings ?? meal?.servings ?? null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -326,9 +328,32 @@ function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
     }).find((row) => row.meal.id === id);
 
   const typed = search.trim();
-  const found = cookbook.recipes.filter((row) =>
+  const found = (typed ? cookbook.recipes : mainRecipes(cookbook.recipes)).filter((row) =>
     row.name.toLocaleLowerCase("nl").includes(typed.toLocaleLowerCase("nl")),
   );
+
+  const choose = ({ id: recipe_id, name }: Recipe) => {
+    setDish({ recipe_id, name });
+    setProblem(null);
+  };
+
+  const makeVariant = (source: Recipe) => {
+    const variant = newId();
+    // Come back to what was filled in here.
+    navigate(
+      {
+        page: "edit-meal",
+        id: meal?.id,
+        date: day || undefined,
+        slot,
+        servings: count ?? undefined,
+        recipe: source.id,
+        variant,
+      },
+      true,
+    );
+    navigate({ page: "edit-recipe", copy: source.id, new_id: variant });
+  };
 
   const send = async (request: CookbookRequest): Promise<boolean> => {
     setBusy(true);
@@ -363,7 +388,7 @@ function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
       back();
       if (meal?.listed && (values.recipe_id !== meal.recipe_id || portions !== meal.servings)) {
         showToast({ text: "De boodschappenlijst is niet aangepast. Kijk die zelf na." });
-      } else if (recipeId) {
+      } else if (!meal && start.recipe) {
         showToast({ text: `${chosen.name} staat op ${shortDay(day)}.` });
       }
     }
@@ -438,6 +463,26 @@ function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
                 Iets anders
               </button>
             </div>
+            {recipe && (
+              <div className="chips" role="group" aria-label="Varianten">
+                {familyOf(recipe, cookbook.recipes).map((row, _, family) =>
+                  family.length > 1 ? (
+                    <button
+                      key={row.id}
+                      type="button"
+                      className="chip"
+                      aria-pressed={row.id === recipe.id}
+                      onClick={() => choose(row)}
+                    >
+                      {row.name}
+                    </button>
+                  ) : null,
+                )}
+                <button type="button" className="chip" onClick={() => makeVariant(recipe)}>
+                  Variant maken
+                </button>
+              </div>
+            )}
             {dish.recipe_id && <Stepper value={portions} onChange={setCount} />}
             {thaw && (
               <p className={thaw.latest <= new Date() ? "notice warning" : "notice"} role="status">
@@ -490,10 +535,11 @@ function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
                   <button
                     type="button"
                     className="toggle"
-                    onClick={() => {
-                      setDish({ recipe_id: row.id, name: row.name });
-                      setProblem(null);
-                    }}
+                    onClick={() =>
+                      choose(
+                        row.variant_of ? row : usualVariant(row, cookbook.recipes, cookbook.meals),
+                      )
+                    }
                   >
                     <span className="label">
                       <span className="product">{row.name}</span>

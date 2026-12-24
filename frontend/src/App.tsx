@@ -156,9 +156,11 @@ function Page({ view }: { view: View }) {
     case "make-list":
       return <MakeList />;
     case "edit-meal":
-      return <EditMeal key={view.id} id={view.id} date={view.date} recipe={view.recipe} />;
+      return <EditMeal key={view.id} id={view.id} start={view} />;
     case "edit-recipe":
-      return <EditRecipe key={view.id} id={view.id} />;
+      return (
+        <EditRecipe key={view.id ?? view.copy} id={view.id} copy={view.copy} newId={view.new_id} />
+      );
     case "edit-product":
       return <EditProduct key={view.id} id={view.id} />;
   }

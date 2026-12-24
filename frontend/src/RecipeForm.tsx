@@ -22,6 +22,7 @@ import {
 import { contains } from "./parts";
 import { requestProblem, servings } from "./Recipes";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
+import { mainIdOf } from "./variants";
 
 /** An ingredient as typed: the product is looked up when saving. */
 interface Line {
@@ -49,6 +50,8 @@ interface Known {
 interface Draft {
   id: string;
   base_rev: number;
+  /** The main recipe, if this is a variant. */
+  variant_of?: string | null;
   name: string;
   servings: string;
   minutes: string;
@@ -72,6 +75,7 @@ function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows): Draft {
   return {
     id: recipe?.id ?? newId(),
     base_rev: recipe?.rev ?? 0,
+    variant_of: recipe?.variant_of ?? null,
     name: recipe?.name ?? "",
     servings: String(recipe?.servings ?? 4),
     minutes: recipe?.minutes ? String(recipe.minutes) : "",
@@ -93,6 +97,14 @@ function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows): Draft {
     adding: emptyLine(),
   };
 }
+
+/** Start with all of the recipe, to change what is different. */
+const startVariant = (source: Recipe, cookbook: CookbookRows): Draft => ({
+  ...startDraft(source, cookbook),
+  id: newId(),
+  base_rev: 0,
+  variant_of: mainIdOf(source),
+});
 
 /** Until version 0.4.0 a new ingredient was typed in one field. */
 const upgradeDraft = (draft: Draft & { adding: Line | string }): Draft =>
@@ -222,6 +234,7 @@ function toRequest(draft: Draft, known: Known): CookbookRequest | string {
     base_rev: draft.base_rev,
     recipe: {
       name: draft.name.trim(),
+      variant_of: draft.variant_of ?? null,
       servings,
       minutes,
       method: draft.method.trim(),
@@ -232,12 +245,20 @@ function toRequest(draft: Draft, known: Known): CookbookRequest | string {
   };
 }
 
-export function EditRecipe({ id }: { id?: string }) {
+interface EditRecipeProps {
+  id?: string;
+  /** Make a variant of this one. */
+  copy?: string;
+  /** The id for the variant, that the meal form is waiting for. */
+  newId?: string;
+}
+
+export function EditRecipe({ id, copy, newId: variantId }: EditRecipeProps) {
   const { state, sync } = useShell();
-  const draftKey = `recipe:${id ?? "new"}`;
+  const draftKey = `recipe:${id ?? (copy ? `variant:${copy}` : "new")}`;
   const [saved, setSaved] = useState<{ draft?: Draft } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const title = id ? "Recept wijzigen" : "Nieuw recept";
+  const title = id ? "Recept wijzigen" : copy ? "Variant maken" : "Nieuw recept";
 
   useEffect(() => {
     let active = true;
@@ -250,8 +271,8 @@ export function EditRecipe({ id }: { id?: string }) {
     };
   }, [sync, draftKey]);
 
-  const recipe = state.cookbook?.recipes.find((row) => row.id === id);
-  const missing = id && !recipe && !saved?.draft;
+  const recipe = state.cookbook?.recipes.find((row) => row.id === (id ?? copy));
+  const missing = (id || copy) && !recipe && !saved?.draft;
   if (!state.cookbook || !saved || missing) {
     return (
       <>
@@ -266,11 +287,15 @@ export function EditRecipe({ id }: { id?: string }) {
       </>
     );
   }
+  const draft =
+    saved.draft ??
+    (copy && recipe ? startVariant(recipe, state.cookbook) : startDraft(recipe, state.cookbook));
   return (
     <RecipeForm
       key={attempt}
       title={title}
-      initial={saved.draft ?? startDraft(recipe, state.cookbook)}
+      initial={variantId ? { ...draft, id: variantId } : draft}
+      forMeal={variantId !== undefined}
       resumed={saved.draft !== undefined}
       saveDraft={(draft) => {
         sync.storage
@@ -289,11 +314,14 @@ interface RecipeFormProps {
   title: string;
   initial: Draft;
   resumed: boolean;
+  /** Go back to the meal form after saving. */
+  forMeal: boolean;
   saveDraft: (draft: Draft | null) => void;
   onRestart: () => void;
 }
 
-function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFormProps) {
+function RecipeForm(props: RecipeFormProps) {
+  const { title, initial, resumed, forMeal, saveDraft, onRestart } = props;
   const { state, sync, navigate, back } = useShell();
   const cookbook = state.cookbook!;
   const [draft, setDraft] = useState(initial);
@@ -304,6 +332,7 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
   const [conflict, setConflict] = useState(false);
 
   const recipes = byId(cookbook.recipes);
+  const main = recipes.get(draft.variant_of ?? "");
   const known: Known = {
     products: cookbook.products,
     recipes: cookbook.recipes.filter((recipe) => !contains(recipe, draft.id, recipes)),
@@ -335,6 +364,16 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
       setProblem(request);
       return;
     }
+    const sameAs = cookbook.recipes.some(
+      (recipe) =>
+        recipe.id !== complete.id &&
+        mainIdOf(recipe) === complete.variant_of &&
+        sameName(recipe.name, complete.name),
+    );
+    if (sameAs) {
+      setProblem("Geef de variant een eigen naam, zodat je hem bij het inplannen herkent.");
+      return;
+    }
     change(complete);
     setConflict(false);
     setBusy(true);
@@ -357,7 +396,7 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
       return;
     }
     saveDraft(null);
-    if (initial.base_rev && !asNew) {
+    if (forMeal || (initial.base_rev && !asNew)) {
       back();
     } else {
       navigate({ page: "recipe", id: complete.id }, true);
@@ -415,6 +454,14 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
               Opnieuw beginnen
             </button>
           </div>
+        )}
+
+        {main && (
+          <p className="notice">
+            {initial.base_rev
+              ? `Variant van ${main.name}.`
+              : `Dit wordt een variant van ${main.name}. Geef hem een eigen naam en pas aan wat jullie anders doen. Het hoofdrecept blijft zoals het is.`}
+          </p>
         )}
 
         <Field label="Naam">
