@@ -566,6 +566,10 @@
   margin: 8px 0;
 }
 
+.app .chips.spaced {
+  margin-top: 28px;
+}
+
 .app .chip {
   min-height: 44px;
   padding: 0 14px;

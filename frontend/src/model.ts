@@ -91,6 +91,8 @@ export interface Ingredient {
 export interface Recipe {
   id: string;
   name: string;
+  /** The main recipe. Missing in what a phone kept from before version 0.7.0. */
+  variant_of?: string | null;
   servings: number;
   minutes: number | null;
   method: string;

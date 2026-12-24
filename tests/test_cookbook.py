@@ -269,3 +269,35 @@ def test_tap_water(cookbook: Cookbook) -> None:
         product("w", "Water", water["rev"], unit="ml", always_there=False), None
     )["products"]
     assert not water["always_there"]
+
+
+def test_variant(cookbook: Cookbook) -> None:
+    """A variant belongs to one main recipe, and stays when that is removed."""
+    cookbook.save_recipe(recipe("biefstuk"), None)
+    [variant] = cookbook.save_recipe(
+        recipe("kip", name="Met kip", variant_of="biefstuk"), None
+    )["recipes"]
+    assert variant["variant_of"] == "biefstuk"
+    # An app that does not know this field leaves it as it is.
+    [variant] = cookbook.save_recipe(
+        recipe("kip", variant["rev"], name="Met kipfilet"), None
+    )["recipes"]
+    assert variant["variant_of"] == "biefstuk"
+
+    for key, main in (("tofu", "kip"), ("tofu", "tofu")):
+        with refused("cycle"):
+            cookbook.save_recipe(recipe(key, variant_of=main), None)
+    cookbook.save_recipe(recipe("soep"), None)
+    [main] = [row for row in cookbook.read()["recipes"] if row["id"] == "biefstuk"]
+    with refused("cycle"):
+        cookbook.save_recipe(recipe("biefstuk", main["rev"], variant_of="soep"), None)
+    with refused("not_found"):
+        cookbook.save_recipe(recipe("tofu", variant_of="weg"), None)
+
+    cookbook.set_recipe_removed({"key": "biefstuk", "removed": True}, None)
+    assert {row["id"] for row in cookbook.read()["recipes"]} == {"kip", "soep"}
+    # It can still be changed, and copied into another variant.
+    for key, rev in (("kip", variant["rev"]), ("tofu", 0)):
+        change = recipe(key, rev, name="Anders", variant_of="biefstuk")
+        [changed] = cookbook.save_recipe(change, None)["recipes"]
+        assert changed["name"] == "Anders"
