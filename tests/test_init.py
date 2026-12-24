@@ -1,0 +1,116 @@
+"""Tests for Kookhulp inside Home Assistant."""
+
+from typing import Any
+
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.typing import (
+    ClientSessionGenerator,
+    WebSocketGenerator,
+)
+
+from custom_components.kookhulp.backup import async_pre_backup
+from custom_components.kookhulp.const import DOMAIN
+
+ADD = {"op_id": "1", "type": "add", "id": "a", "name": "Melk", "quantity": "2"}
+
+
+async def subscribe(client: Any) -> dict[str, Any]:
+    """Subscribe and return the first event."""
+    await client.send_json_auto_id({"type": "kookhulp/shopping/subscribe"})
+    assert (await client.receive_json())["success"]
+    event: dict[str, Any] = (await client.receive_json())["event"]
+    return event
+
+
+async def test_config_flow(hass: HomeAssistant) -> None:
+    """The user only has to confirm."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_change_reaches_other_phone(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+) -> None:
+    """A user without administrator rights can use it too."""
+    phone_a = await hass_ws_client(hass)
+    phone_b = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await subscribe(phone_a))["items"] == []
+
+    await phone_b.send_json_auto_id({"type": "kookhulp/shopping/apply", "ops": [ADD]})
+    result = (await phone_b.receive_json())["result"]
+    assert result["rejected"] == []
+
+    event = (await phone_a.receive_json())["event"]
+    assert event == {"type": "changes", "items": result["items"]}
+    assert event["items"][0]["name"] == "Melk"
+
+    first = await subscribe(phone_b)
+    assert first["items"] == result["items"]
+    assert event["items"][0]["added_by"] in first["users"]
+
+
+async def test_reload_keeps_subscription_and_data(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A phone keeps getting changes after the integration is reloaded."""
+    client = await hass_ws_client(hass)
+    await subscribe(client)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    other = await hass_ws_client(hass)
+    await other.send_json_auto_id({"type": "kookhulp/shopping/apply", "ops": [ADD]})
+    assert (await other.receive_json())["success"]
+    assert (await client.receive_json())["event"]["items"][0]["name"] == "Melk"
+
+
+async def test_not_loaded(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A phone gets a clear answer while Kookhulp is off."""
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    client = await hass_ws_client(hass)
+    for message in (
+        {"type": "kookhulp/shopping/subscribe"},
+        {"type": "kookhulp/shopping/apply", "ops": [ADD]},
+    ):
+        await client.send_json_auto_id(message)
+        assert (await client.receive_json())["error"]["code"] == "not_loaded"
+
+
+async def test_app_files(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    """The app loads without a login and nothing outside of it is served."""
+    client = await hass_client_no_auth()
+
+    response = await client.get("/kookhulp-app/")
+    assert response.status == 200
+    assert response.content_type == "text/html"
+    assert response.headers["Cache-Control"] == "no-cache"
+
+    response = await client.get("/kookhulp-app", allow_redirects=False)
+    assert response.headers["Location"] == "/kookhulp-app/"
+
+    response = await client.get("/kookhulp-app/sw.js")
+    assert response.content_type == "text/javascript"
+
+    for path in ("missing.js", "..%2fmanifest.json"):
+        assert (await client.get(f"/kookhulp-app/{path}")).status in (400, 404)
+
+
+async def test_backup_writes_copy(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """A usable copy exists before the backup starts."""
+    await async_pre_backup(hass)
+    copy = entry.runtime_data._database.copy_path
+    assert copy.read_bytes().startswith(b"SQLite format 3")

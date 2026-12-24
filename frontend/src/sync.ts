@@ -1,0 +1,344 @@
+import { type Connection, ERR_INVALID_AUTH } from "home-assistant-js-websocket";
+import {
+  applyOps,
+  type Change,
+  type Item,
+  type Items,
+  mergeItems,
+  newId,
+  type Op,
+} from "./model";
+import type { Storage } from "./storage";
+
+export type Status = "connecting" | "online" | "offline" | "login";
+
+export interface State {
+  /** False until the phone has read its own copy. */
+  loaded: boolean;
+  status: Status;
+  items: Item[];
+  users: Record<string, string>;
+  /** Number of changes that the server does not have yet. */
+  pending: number;
+  /** Last moment at which this phone certainly had the current list. */
+  lastSync: number | null;
+  problem: "storage" | "rejected" | null;
+}
+
+type ServerEvent =
+  | { type: "list"; items: Item[]; users: Record<string, string> }
+  | { type: "changes"; items: Item[] };
+
+interface Options {
+  /**
+   * Whether this connection is ours. The panel borrows the connection of Home
+   * Assistant, and must not break it off.
+   */
+  ownsConnection: boolean;
+  timeout?: number;
+  retryDelay?: number;
+  pingInterval?: number;
+}
+
+const BATCH_SIZE = 200;
+
+/**
+ * Keeps the list on this phone equal to the one on the server.
+ *
+ * A change is first saved on the phone and shown right away. It goes to the
+ * server as soon as there is a connection, and is only forgotten here once the
+ * server has confirmed it.
+ */
+export class Sync {
+  private server: Items = new Map();
+  private outbox: Op[] = [];
+  private users: Record<string, string> = {};
+  private lastSync: number | null = null;
+  private status: Status = "connecting";
+  private problem: State["problem"] = null;
+  private loaded = false;
+
+  private connection?: Connection;
+  private connecting = false;
+  private sending = false;
+  /** Goes up with every new subscription; answers to older ones are ignored. */
+  private attempt = 0;
+  private unsubscribe?: () => Promise<void>;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+
+  private listeners = new Set<() => void>();
+  private state: State = this.buildState();
+
+  private readonly timeout: number;
+  private readonly retryDelay: number;
+
+  constructor(
+    private storage: Storage,
+    private connect: () => Promise<Connection>,
+    private options: Options,
+  ) {
+    this.timeout = options.timeout ?? 10_000;
+    this.retryDelay = options.retryDelay ?? 5_000;
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getState = () => this.state;
+
+  async start(): Promise<void> {
+    try {
+      const [cached, outbox] = await Promise.all([
+        this.storage.loadCached(),
+        this.storage.loadOutbox(),
+      ]);
+      if (cached) {
+        this.server = new Map(cached.items.map((item) => [item.id, item]));
+        this.users = cached.users;
+        this.lastSync = cached.lastSync;
+      }
+      this.outbox = [...outbox, ...this.outbox];
+    } catch (err) {
+      this.storageFailed(err);
+    }
+    this.loaded = true;
+    this.update();
+
+    window.addEventListener("online", this.wakeUp);
+    window.addEventListener("offline", this.connectionFailed);
+    document.addEventListener("visibilitychange", this.wakeUp);
+    setInterval(this.wakeUp, this.options.pingInterval ?? 20_000);
+    await this.openConnection();
+  }
+
+  change(change: Change): void {
+    const op: Op = { ...change, op_id: newId() };
+    this.outbox = [...this.outbox, op];
+    this.problem = null;
+    this.update();
+    this.storage.addToOutbox(op).catch(this.storageFailed);
+    void this.send();
+  }
+
+  private async openConnection(): Promise<void> {
+    if (this.connecting || this.connection) {
+      return;
+    }
+    this.connecting = true;
+    clearTimeout(this.retryTimer);
+    try {
+      const connection = await this.connect();
+      this.connection = connection;
+      connection.addEventListener("ready", () => void this.openSubscription());
+      connection.addEventListener("disconnected", () => {
+        this.attempt++;
+        this.unsubscribe = undefined;
+        this.setStatus("offline");
+      });
+      connection.addEventListener("reconnect-error", () => this.setStatus("login"));
+    } catch (err) {
+      if (err === ERR_INVALID_AUTH) {
+        this.setStatus("login");
+      } else {
+        this.setStatus("offline");
+        this.retry(() => this.openConnection());
+      }
+      return;
+    } finally {
+      this.connecting = false;
+    }
+    await this.openSubscription();
+  }
+
+  private async openSubscription(): Promise<void> {
+    const connection = this.connection;
+    if (!connection) {
+      return;
+    }
+    clearTimeout(this.retryTimer);
+    const attempt = ++this.attempt;
+    this.unsubscribe?.().catch(() => undefined);
+    this.unsubscribe = undefined;
+    try {
+      const unsubscribe = await this.withTimeout(
+        connection.subscribeMessage<ServerEvent>(
+          (event) => {
+            if (attempt === this.attempt) {
+              this.receive(event);
+            }
+          },
+          { type: "kookhulp/shopping/subscribe" },
+          // We subscribe again ourselves, because this also has to keep trying
+          // while Home Assistant is still starting.
+          { resubscribe: false },
+        ),
+      );
+      if (attempt === this.attempt) {
+        this.unsubscribe = unsubscribe;
+      } else {
+        unsubscribe().catch(() => undefined);
+      }
+    } catch (err) {
+      if (attempt === this.attempt) {
+        this.requestFailed(err);
+      }
+    }
+  }
+
+  private receive(event: ServerEvent): void {
+    if (event.type === "list") {
+      this.server = new Map(event.items.map((item) => [item.id, item]));
+      this.users = event.users;
+      this.status = "online";
+    } else {
+      this.server = mergeItems(this.server, event.items);
+    }
+    this.confirmCurrent();
+    this.update();
+    void this.send();
+  }
+
+  private async send(): Promise<void> {
+    if (this.sending) {
+      return;
+    }
+    this.sending = true;
+    try {
+      while (this.connection && this.status === "online" && this.outbox.length) {
+        const batch = this.outbox.slice(0, BATCH_SIZE);
+        const result = await this.withTimeout(
+          this.connection.sendMessagePromise<{ items: Item[]; rejected: string[] }>({
+            type: "kookhulp/shopping/apply",
+            ops: batch,
+          }),
+        );
+        this.server = mergeItems(this.server, result.items);
+        const sent = new Set(batch.map((op) => op.op_id));
+        this.outbox = this.outbox.filter((op) => !sent.has(op.op_id));
+        if (result.rejected.length) {
+          this.problem = "rejected";
+        }
+        // First save the result, so a phone that stops in between has the
+        // change twice instead of not at all.
+        await this.confirmCurrent();
+        await this.storage.removeFromOutbox(batch).catch(this.storageFailed);
+        this.update();
+      }
+    } catch (err) {
+      this.requestFailed(err);
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  /** Check the connection, or try to get one back. */
+  private wakeUp = async (): Promise<void> => {
+    if (document.visibilityState === "hidden" || this.status === "login") {
+      return;
+    }
+    if (!this.connection) {
+      await this.openConnection();
+    } else if (this.status === "online") {
+      try {
+        await this.withTimeout(this.connection.ping());
+        this.confirmCurrent();
+        this.update();
+      } catch (err) {
+        this.requestFailed(err);
+      }
+    } else if (this.connection.connected) {
+      await this.openSubscription();
+    }
+  };
+
+  private requestFailed(err: unknown): void {
+    if (err instanceof TimeoutError) {
+      this.connectionFailed();
+      return;
+    }
+    // Home Assistant answers but Kookhulp does not, for example during a
+    // restart. If the connection is lost, the "ready" event comes later.
+    console.warn("Kookhulp: request failed", err);
+    this.setStatus("offline");
+    this.retry(() => this.openSubscription());
+  }
+
+  /** Without reception a socket can look open for minutes. Do not wait. */
+  private connectionFailed = (): void => {
+    if (this.status === "login") {
+      return;
+    }
+    this.attempt++;
+    this.setStatus("offline");
+    if (this.options.ownsConnection) {
+      this.connection?.reconnect(true);
+    } else {
+      this.retry(() => this.openSubscription());
+    }
+  };
+
+  private retry(action: () => Promise<void>): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => {
+      if (this.connection && !this.connection.connected) {
+        return;
+      }
+      void action();
+    }, this.retryDelay);
+  }
+
+  private withTimeout<T>(promise: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new TimeoutError()), this.timeout);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  private confirmCurrent(): Promise<void> {
+    this.lastSync = Date.now();
+    return this.storage
+      .saveCached({
+        items: [...this.server.values()],
+        users: this.users,
+        lastSync: this.lastSync,
+      })
+      .catch(this.storageFailed);
+  }
+
+  private storageFailed = (err: unknown): void => {
+    console.error("Kookhulp: cannot save on this phone", err);
+    this.problem = "storage";
+    this.update();
+  };
+
+  private setStatus(status: Status): void {
+    this.status = status;
+    this.update();
+  }
+
+  private update(): void {
+    this.state = this.buildState();
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private buildState(): State {
+    return {
+      loaded: this.loaded,
+      status: this.status,
+      items: [...applyOps(this.server, this.outbox).values()]
+        .filter((item) => !item.removed)
+        .sort((a, b) => a.added_at - b.added_at),
+      users: this.users,
+      pending: this.outbox.length,
+      lastSync: this.lastSync,
+      problem: this.problem,
+    };
+  }
+}
+
+class TimeoutError extends Error {}

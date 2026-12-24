@@ -1,0 +1,334 @@
+/* The app also runs inside a page of Home Assistant, so nothing here is global. */
+.app {
+  --ground: #f4f6f1;
+  --surface: #ffffff;
+  --line: #dbe1d6;
+  --ink: #1b2a22;
+  --muted: #5a6a60;
+  --accent: #23573f;
+  --on-accent: #ffffff;
+  --done: #e8eee4;
+  --alert: #a63a1c;
+  --alert-ground: #fbe9e2;
+
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    calc(env(safe-area-inset-bottom) + 88px) env(safe-area-inset-left);
+  background: var(--ground);
+  color: var(--ink);
+  color-scheme: light;
+  font: 400 17px/1.35 system-ui, Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  .app {
+    --ground: #121a16;
+    --surface: #1c2721;
+    --line: #33423a;
+    --ink: #e7eee8;
+    --muted: #a1b0a6;
+    --accent: #8fd0ab;
+    --on-accent: #0e2418;
+    --done: #18211c;
+    --alert: #ffb59d;
+    --alert-ground: #3d2018;
+    color-scheme: dark;
+  }
+}
+
+.app *,
+.app *::before {
+  box-sizing: border-box;
+}
+
+.app header,
+.app main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.app header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+}
+
+.app h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.app h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.app .status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.app .status.offline span:first-child {
+  color: var(--alert);
+  font-weight: 600;
+}
+
+.app button,
+.app input {
+  font: inherit;
+  color: inherit;
+}
+
+.app button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.app button:focus-visible,
+.app input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.app svg {
+  display: block;
+}
+
+.app .icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  color: var(--muted);
+}
+
+.app .primary {
+  display: inline-grid;
+  place-items: center;
+  min-width: 52px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.app .text {
+  min-height: 48px;
+  padding: 0 8px;
+  border-radius: 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.app .danger {
+  color: var(--alert);
+}
+
+.app input {
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.app input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.app .add {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  gap: 8px;
+  padding: 8px 0 12px;
+  background: var(--ground);
+}
+
+.app .name {
+  flex: 1;
+}
+
+.app .quantity {
+  flex: none;
+  width: 92px;
+}
+
+.app .notice {
+  margin: 0 0 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.app .notice p {
+  margin: 0 0 12px;
+}
+
+.app .warning {
+  background: var(--alert-ground);
+  color: var(--alert);
+}
+
+.app .empty {
+  margin: 32px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.app ul {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface);
+  list-style: none;
+}
+
+.app li {
+  display: flex;
+  align-items: center;
+}
+
+.app li + li {
+  border-top: 1px solid var(--line);
+}
+
+.app .toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 0 8px 16px;
+  text-align: left;
+}
+
+.app .toggle:focus-visible {
+  outline-offset: -3px;
+}
+
+.app .box {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--muted);
+  border-radius: 8px;
+}
+
+.app .label {
+  flex: 1;
+  min-width: 0;
+}
+
+.app .product,
+.app .person {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.app .person {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.app .amount {
+  max-width: 40%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.app .checked {
+  background: var(--done);
+}
+
+.app .checked .box {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.app .checked .product,
+.app .checked .amount {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.app .editing form {
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+}
+
+.app .fields,
+.app .actions {
+  display: flex;
+  gap: 8px;
+}
+
+.app .actions {
+  align-items: center;
+  margin-top: 8px;
+}
+
+.app .actions .danger {
+  margin-right: auto;
+}
+
+.app .section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 20px;
+}
+
+.app .toast {
+  position: fixed;
+  z-index: 2;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  left: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 608px;
+  min-height: 56px;
+  margin: 0 auto;
+  padding: 4px 8px 4px 16px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.app .toast button {
+  min-height: 48px;
+  padding: 0 8px;
+  font-weight: 700;
+  text-decoration: underline;
+}

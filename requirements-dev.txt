@@ -1,0 +1,6 @@
+pytest-homeassistant-custom-component==0.13.375
+# The test package needs these versions, but does not ask for them itself.
+habluetooth==7.1.2
+bluetooth-auto-recovery==1.6.4
+home-assistant-frontend
+ruff

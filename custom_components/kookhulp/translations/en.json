@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kookhulp",
+        "description": "Add Kookhulp? The app then appears in the sidebar of all users."
+      }
+    }
+  }
+}

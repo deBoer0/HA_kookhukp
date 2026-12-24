@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kookhulp",
+        "description": "Kookhulp toevoegen? De app verschijnt daarna in het zijmenu van alle gebruikers."
+      }
+    }
+  }
+}
