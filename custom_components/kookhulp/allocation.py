@@ -6,6 +6,7 @@ without a connection. Both are tested with tests/allocation_cases.json.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta
 import math
 from typing import Any
@@ -76,6 +77,27 @@ def _candidates(
     )
 
 
+def _ingredients(
+    recipe: dict[str, Any],
+    factor: float,
+    recipes: dict[str, dict[str, Any]],
+    optional: bool = False,
+) -> Iterator[tuple[dict[str, Any], float, bool]]:
+    """Yield the products of a recipe, also those of the recipes in it.
+
+    With each of them the factor for its amount, and whether it may be left out.
+    """
+    for line in recipe["ingredients"]:
+        may_skip = optional or line["optional"]
+        if line.get("part_id") is None:
+            yield line, factor, may_skip
+        elif part := recipes.get(line["part_id"]):
+            servings = line["amount"] * factor
+            yield from _ingredients(
+                part, servings / part["servings"], recipes, may_skip
+            )
+
+
 def allocate(
     meals: Rows, recipes: Rows, products: Rows, lots: Rows
 ) -> dict[str, list[dict[str, Any]]]:
@@ -94,15 +116,22 @@ def allocate(
     ):
         lines = result.setdefault(meal["id"], [])
         recipe = recipes_by_id.get(meal["recipe_id"])
-        for ingredient in recipe["ingredients"] if recipe else []:
+        if recipe is None:
+            continue
+        servings = meal["servings"] / recipe["servings"]
+        for ingredient, factor, optional in _ingredients(
+            recipe, servings, recipes_by_id
+        ):
             product = products_by_id.get(ingredient["product_id"])
-            if recipe is None or product is None:
+            if product is None:
                 continue
-            factor = meal["servings"] / recipe["servings"]
             needed = needed_amount(ingredient, factor, product)
-            missing = needed
+            always_there = product.get("always_there", False)
+            missing = 0 if always_there else needed
             takes = []
-            for lot in _candidates(product, products_by_id, lots):
+            for lot in (
+                [] if always_there else _candidates(product, products_by_id, lots)
+            ):
                 if left[lot["id"]] <= 1e-6:
                     continue
                 if missing is None:
@@ -121,7 +150,7 @@ def allocate(
             lines.append(
                 {
                     "product_id": product["id"],
-                    "optional": ingredient["optional"],
+                    "optional": optional,
                     "needed": needed,
                     "missing": missing,
                     "takes": takes,

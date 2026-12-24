@@ -84,6 +84,39 @@ SIZES_SCHEMA = """
 ALTER TABLE product ADD COLUMN last_size REAL;
 """
 
+# Another recipe can be part of a recipe, such as pasta sauce. Such an ingredient
+# has a part_id instead of a product_id, and its amount is a number of servings.
+# SQLite can only make a column optional by copying the table.
+PARTS_SCHEMA = """
+ALTER TABLE recipe_ingredient RENAME TO old_ingredient;
+CREATE TABLE recipe_ingredient (
+    recipe_id TEXT NOT NULL REFERENCES recipe (id),
+    position INTEGER NOT NULL,
+    product_id TEXT REFERENCES product (id),
+    part_id TEXT REFERENCES recipe (id),
+    amount REAL,
+    unit TEXT NOT NULL,
+    note TEXT NOT NULL,
+    optional INTEGER NOT NULL,
+    PRIMARY KEY (recipe_id, position),
+    CHECK ((product_id IS NULL) <> (part_id IS NULL))
+);
+INSERT INTO recipe_ingredient
+    SELECT recipe_id, position, product_id, NULL, amount, unit, note, optional
+    FROM old_ingredient;
+DROP TABLE old_ingredient;
+CREATE INDEX recipe_ingredient_product ON recipe_ingredient (product_id);
+CREATE INDEX recipe_ingredient_part ON recipe_ingredient (part_id);
+"""
+
+# What never has to be bought and never runs out.
+_TAP_WATER = ("water", "kraanwater")
+ALWAYS_THERE_SCHEMA = f"""
+ALTER TABLE product ADD COLUMN always_there INTEGER NOT NULL DEFAULT 0;
+UPDATE product SET always_there = 1, reorder = 'never'
+    WHERE lower(trim(name)) IN {_TAP_WATER};
+"""  # noqa: S608
+
 _UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
 
 _PRODUCT_FIELDS = {
@@ -106,6 +139,8 @@ _PRODUCT_FIELDS = {
     # does not work the other way around: a recipe with rode ui needs rode ui.
     vol.Optional("substitutes", default=list): vol.All([ID], vol.Length(max=50)),
     # An older app does not send the rest, which then stays as it is.
+    # Such as water: it is not bought, and a recipe never lacks it.
+    vol.Optional("always_there"): bool,
     # Whether we keep track of how much there is, or only of whether there is any.
     vol.Optional("counted"): bool,
     # When it goes to the shopping list by itself.
@@ -116,10 +151,19 @@ _PRODUCT_FIELDS = {
         None, vol.All(vol.Any(int, float), vol.Range(min=0, max=240))
     ),
 }
-_STOCK_COLUMNS = ("counted", "reorder", "minimum", "thaw_hours")
+_STOCK_COLUMNS = ("always_there", "counted", "reorder", "minimum", "thaw_hours")
 _NEW_PRODUCTS = vol.All(
     [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
 )
+
+
+def _product_or_part(ingredient: dict[str, Any]) -> dict[str, Any]:
+    if (ingredient["product_id"] is None) == (ingredient["part_id"] is None):
+        raise vol.Invalid("expected either a product_id or a part_id")
+    if ingredient["part_id"] is not None and ingredient["amount"] is None:
+        raise vol.Invalid("expected the number of servings of the part")
+    return ingredient
+
 
 # "key" is the id: in a message, "id" is the number of the message itself.
 # base_rev is the version that the user started from, or 0 for something new.
@@ -141,13 +185,19 @@ SAVE_RECIPE = {
         vol.Required("source"): vol.All(str, vol.Strip, vol.Length(max=500)),
         vol.Required("ingredients"): vol.All(
             [
-                {
-                    vol.Required("product_id"): ID,
-                    vol.Required("amount"): vol.Any(None, AMOUNT),
-                    vol.Required("unit"): vol.Any("", _UNIT_NAME),
-                    vol.Required("note"): vol.All(str, vol.Strip, vol.Length(max=200)),
-                    vol.Required("optional"): bool,
-                }
+                vol.All(
+                    {
+                        vol.Required("product_id"): vol.Any(None, ID),
+                        vol.Optional("part_id", default=None): vol.Any(None, ID),
+                        vol.Required("amount"): vol.Any(None, AMOUNT),
+                        vol.Required("unit"): vol.Any("", _UNIT_NAME),
+                        vol.Required("note"): vol.All(
+                            str, vol.Strip, vol.Length(max=200)
+                        ),
+                        vol.Required("optional"): bool,
+                    },
+                    _product_or_part,
+                )
             ],
             vol.Length(max=100),
         ),
@@ -281,14 +331,13 @@ class Cookbook:
             if not must_write(current, recipe, data["base_rev"]):
                 return {"products": [], "recipes": [current]}
 
+            self._check_parts(recipe_id, recipe)
             self._write_new_products(missing)
-            restored = self._restore_products(
-                ingredient["product_id"] for ingredient in recipe["ingredients"]
-            )
+            products, parts = self._restore_ingredients(recipe)
             self._write_recipe(recipe_id, recipe, user_id)
             return {
-                "products": self.products([*missing, *restored]),
-                "recipes": [self._recipe(recipe_id)],
+                "products": self.products([*missing, *products]),
+                "recipes": [self._recipe(key) for key in [*parts, recipe_id]],
             }
 
     def set_recipe_removed(self, data: dict[str, Any], user_id: str | None) -> Changes:
@@ -296,16 +345,52 @@ class Cookbook:
         recipe_id = data["key"]
         with self._db.transaction():
             recipe = existing(self._recipe(recipe_id))
-            restored: list[str] = []
+            products: list[str] = []
+            parts: list[str] = []
             if not data["removed"]:
-                restored = self._restore_products(
-                    ingredient["product_id"] for ingredient in recipe["ingredients"]
-                )
+                products, parts = self._restore_ingredients(recipe)
+            elif self._db.conn.execute(
+                "SELECT 1 FROM recipe_ingredient JOIN recipe ON recipe.id = "
+                "recipe_id WHERE part_id = ? AND removed_at IS NULL",
+                (recipe_id,),
+            ).fetchone():
+                raise RefusedError("in_use", "This is part of another recipe")
             self._set_removed("recipe", recipe_id, data["removed"])
             return {
-                "products": self.products(restored),
-                "recipes": [self._recipe(recipe_id)],
+                "products": self.products(products),
+                "recipes": [self._recipe(key) for key in [*parts, recipe_id]],
             }
+
+    def _check_parts(self, recipe_id: str, recipe: dict[str, Any]) -> None:
+        """Refuse a recipe that would contain itself."""
+        seen: set[str] = set()
+        parts = _part_ids(recipe)
+        while parts:
+            part_id = parts.pop()
+            if part_id == recipe_id:
+                raise RefusedError("cycle", "A recipe cannot be part of itself")
+            if part_id not in seen:
+                seen.add(part_id)
+                parts += _part_ids(existing(self._recipe(part_id)))
+
+    def _restore_ingredients(
+        self, recipe: dict[str, Any]
+    ) -> tuple[list[str], list[str]]:
+        """Bring back removed products and recipes that this recipe needs."""
+        products = self._restore_products(
+            ingredient["product_id"]
+            for ingredient in recipe["ingredients"]
+            if ingredient["product_id"] is not None
+        )
+        parts: list[str] = []
+        for part_id in dict.fromkeys(_part_ids(recipe)):
+            part = existing(self._recipe(part_id))
+            if part["removed"]:
+                self._set_removed("recipe", part_id, False)
+                more_products, more_parts = self._restore_ingredients(part)
+                products += more_products
+                parts += [part_id, *more_parts]
+        return products, parts
 
     def _match_new_products(
         self, products: list[dict[str, Any]]
@@ -331,7 +416,13 @@ class Cookbook:
                 raise RefusedError("conflict", "This product id is in use")
             # A product that is added on the side only has a name and a unit.
             self._write_product(
-                product_id, {**product, "aliases": [], "substitutes": []}
+                product_id,
+                {
+                    "always_there": _key(product["name"]) in _TAP_WATER,
+                    **product,
+                    "aliases": [],
+                    "substitutes": [],
+                },
             )
 
     def _check_names(self, product_id: str, product: dict[str, Any]) -> None:
@@ -433,12 +524,13 @@ class Cookbook:
         )
         conn.execute("DELETE FROM recipe_ingredient WHERE recipe_id = ?", (recipe_id,))
         conn.executemany(
-            "INSERT INTO recipe_ingredient VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO recipe_ingredient VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     recipe_id,
                     position,
                     ingredient["product_id"],
+                    ingredient["part_id"],
                     ingredient["amount"],
                     ingredient["unit"],
                     ingredient["note"],
@@ -486,6 +578,7 @@ class Cookbook:
             "units": [dict(unit) for unit in units],
             "last_size": row["last_size"],
             "last_place": row["last_place"],
+            "always_there": bool(row["always_there"]),
             "counted": bool(row["counted"]),
             "reorder": row["reorder"],
             "minimum": row["minimum"],
@@ -502,8 +595,8 @@ class Cookbook:
         if row is None:
             return None
         ingredients = conn.execute(
-            "SELECT product_id, amount, unit, note, optional FROM recipe_ingredient "
-            "WHERE recipe_id = ? ORDER BY position",
+            "SELECT product_id, part_id, amount, unit, note, optional "
+            "FROM recipe_ingredient WHERE recipe_id = ? ORDER BY position",
             (recipe_id,),
         )
         return {
@@ -522,6 +615,14 @@ class Cookbook:
             "removed": row["removed_at"] is not None,
             "rev": row["rev"],
         }
+
+
+def _part_ids(recipe: dict[str, Any]) -> list[str]:
+    return [
+        ingredient["part_id"]
+        for ingredient in recipe["ingredients"]
+        if ingredient["part_id"] is not None
+    ]
 
 
 def _key(name: str) -> str:

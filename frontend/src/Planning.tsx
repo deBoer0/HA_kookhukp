@@ -93,6 +93,30 @@ export function Planning({ week }: { week?: string }) {
   );
 }
 
+/** A product can be in a recipe and also in a recipe that is part of it. */
+function mergeLines(lines: Line[]): Line[] {
+  const merged = new Map<string, Line>();
+  for (const line of lines) {
+    if (line.optional || line.ingredient.amount === null) {
+      continue;
+    }
+    const other = merged.get(line.product.id);
+    const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
+    merged.set(
+      line.product.id,
+      other
+        ? {
+            ...other,
+            needed: add(other.needed, line.needed),
+            missing: add(other.missing, line.missing),
+            takes: [...other.takes, ...line.takes],
+          }
+        : line,
+    );
+  }
+  return [...merged.values()];
+}
+
 /** What to know about the stock for one meal. */
 function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urgent: boolean }[] {
   // Without any stock this would only repeat the recipes.
@@ -101,11 +125,8 @@ function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urge
   }
   const absent: string[] = [];
   const notes: { text: string; urgent: boolean }[] = [];
-  for (const line of lines) {
-    const { product, ingredient, needed, missing, takes } = line;
-    if (ingredient.optional || ingredient.amount === null) {
-      continue;
-    }
+  for (const line of mergeLines(lines)) {
+    const { product, needed, missing, takes } = line;
     const size = (amount: number) => formatRounded(amount, product.unit);
     if (isShort(line)) {
       if (takes.length && needed !== null && missing !== null) {

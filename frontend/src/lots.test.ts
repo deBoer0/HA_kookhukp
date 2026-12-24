@@ -109,6 +109,7 @@ test("knows when the last pack is open", () => {
 test("less than a pack is an open one", () => {
   const rice = {
     unit: "g",
+    always_there: false,
     counted: true,
     last_size: 1000,
     units: [

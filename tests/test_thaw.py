@@ -15,7 +15,14 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
-LINE = {"product_id": "kip", "amount": 500, "unit": "g", "note": "", "optional": False}
+LINE = {
+    "product_id": "kip",
+    "part_id": None,
+    "amount": 500,
+    "unit": "g",
+    "note": "",
+    "optional": False,
+}
 
 
 @pytest.fixture

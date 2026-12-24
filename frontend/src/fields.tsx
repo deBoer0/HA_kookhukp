@@ -19,15 +19,19 @@ export function Field({ label, hint, children }: FieldProps) {
   );
 }
 
-/** Products of which a name contains what was typed, best matches first. */
-export function suggest(products: Product[], text: string, without: string[] = []): Product[] {
+/** Products, or recipes, of which a name contains what was typed, best matches first. */
+export function suggest<T extends { name: string; aliases?: string[] }>(
+  products: T[],
+  text: string,
+  without: string[] = [],
+): T[] {
   const typed = text.trim().toLocaleLowerCase("nl");
   if (typed.length < 2) {
     return [];
   }
-  const rank = (product: Product) =>
+  const rank = (product: T) =>
     Math.min(
-      ...[product.name, ...product.aliases].map((name) => {
+      ...[product.name, ...(product.aliases ?? [])].map((name) => {
         const position = name.toLocaleLowerCase("nl").indexOf(typed);
         return position < 0 ? Infinity : position === 0 ? 0 : 1;
       }),

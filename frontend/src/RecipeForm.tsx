@@ -9,15 +9,18 @@ import {
 } from "./amounts";
 import { Field, SaveButton, suggest, Suggestions } from "./fields";
 import {
+  byId,
   type CookbookRequest,
   type CookbookRows,
   findProduct,
   newId,
   type NewProduct,
+  type Product,
   type Recipe,
   sameName,
 } from "./model";
-import { requestProblem } from "./Recipes";
+import { contains } from "./parts";
+import { requestProblem, servings } from "./Recipes";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 
 /** An ingredient as typed: the product is looked up when saving. */
@@ -27,8 +30,19 @@ interface Line {
   /** Empty when not chosen; see unitOf. */
   unit: string;
   name: string;
+  /** When it is another recipe, that was chosen from the suggestions. */
+  part_id?: string | null;
   note: string;
   optional: boolean;
+}
+
+/** What an ingredient can be. */
+interface Known {
+  products: Product[];
+  /** Without this recipe itself and the ones that contain it. */
+  recipes: Recipe[];
+  /** For how many this recipe is, which is also what to expect of its parts. */
+  servings: string;
 }
 
 /** Kept on the phone while typing, so an interruption costs nothing. */
@@ -67,7 +81,12 @@ function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows): Draft {
       key: newId(),
       amount: line.amount === null ? "" : formatExact(line.amount),
       unit: line.unit,
-      name: cookbook.products.find((product) => product.id === line.product_id)?.name ?? "",
+      name:
+        (line.part_id
+          ? cookbook.recipes.find((other) => other.id === line.part_id)
+          : cookbook.products.find((product) => product.id === line.product_id)
+        )?.name ?? "",
+      part_id: line.part_id,
       note: line.note,
       optional: line.optional,
     })),
@@ -82,15 +101,34 @@ const upgradeDraft = (draft: Draft & { adding: Line | string }): Draft =>
     : draft;
 
 /** The chosen unit, or the one in which the product is counted. */
-const unitOf = (line: Line, cookbook: CookbookRows) =>
-  line.unit || (findProduct(cookbook.products, line.name)?.unit ?? "stuks");
+const unitOf = (line: Line, known: Known) =>
+  line.unit || (findProduct(known.products, line.name)?.unit ?? "stuks");
 
-const ownUnits = (cookbook: CookbookRows) =>
-  cookbook.products.flatMap((product) => product.units.map((unit) => unit.name));
+/**
+ * The id of the recipe that this ingredient is. Only the name is enough as well, but not
+ * with a unit: we do not know how many servings 500 g is.
+ */
+const partOf = (line: Line, known: Known): string | undefined =>
+  line.part_id ??
+  (line.unit || findProduct(known.products, line.name)
+    ? undefined
+    : known.recipes.find((recipe) => sameName(recipe.name, line.name))?.id);
 
-function readLines(text: string, cookbook: CookbookRows): Line[] {
+const asPart = (line: Line, recipe: Pick<Recipe, "id" | "name">, known: Known): Line => ({
+  ...line,
+  part_id: recipe.id,
+  name: recipe.name,
+  // An amount in grams says nothing about the number of servings.
+  amount: (!line.unit && line.amount.trim()) || known.servings,
+  unit: "",
+});
+
+const ownUnits = (known: Known) =>
+  known.products.flatMap((product) => product.units.map((unit) => unit.name));
+
+function readLines(text: string, known: Known): Line[] {
   return text.split("\n").flatMap((row) => {
-    const line = parseLine(row, ownUnits(cookbook));
+    const line = parseLine(row, ownUnits(known));
     return line
       ? {
           ...line,
@@ -103,13 +141,17 @@ function readLines(text: string, cookbook: CookbookRows): Line[] {
 }
 
 /** What is in the fields for a new ingredient, if anything. */
-function readAdding(line: Line, cookbook: CookbookRows): Line[] {
+function readAdding(line: Line, known: Known): Line[] {
   if (!line.amount.trim() && !line.name.trim() && !line.note.trim()) {
     return [];
   }
+  const part = known.recipes.find((recipe) => recipe.id === partOf(line, known));
+  if (part) {
+    return [asPart(line, part, known)];
+  }
   // Someone may type "500 g gehakt" as the name.
-  if (!line.amount.trim() && !line.note.trim() && !findProduct(cookbook.products, line.name)) {
-    const [typed] = readLines(line.name, cookbook);
+  if (!line.amount.trim() && !line.note.trim() && !findProduct(known.products, line.name)) {
+    const [typed] = readLines(line.name, known);
     if (typed?.amount) {
       return [{ ...typed, unit: line.unit || typed.unit, optional: line.optional }];
     }
@@ -123,7 +165,7 @@ const wholeNumber = (text: string, max: number) => {
 };
 
 /** Returns the message for the server, or what is wrong. */
-function toRequest(draft: Draft, cookbook: CookbookRows): CookbookRequest | string {
+function toRequest(draft: Draft, known: Known): CookbookRequest | string {
   if (!draft.name.trim()) {
     return "Geef het recept een naam.";
   }
@@ -146,17 +188,30 @@ function toRequest(draft: Draft, cookbook: CookbookRows): CookbookRequest | stri
     if (line.amount.trim() && amount === null) {
       return `De hoeveelheid “${line.amount.trim()}” bij ${line.name} is geen getal.`;
     }
+    const part_id = partOf(line, known);
+    if (part_id) {
+      ingredients.push({
+        product_id: null,
+        part_id,
+        amount: amount ?? servings,
+        unit: "",
+        note: line.note.trim(),
+        optional: line.optional,
+      });
+      continue;
+    }
     let product: NewProduct | undefined =
-      findProduct(cookbook.products, line.name) ??
+      findProduct(known.products, line.name) ??
       newProducts.find((other) => sameName(other.name, line.name));
     if (!product) {
-      product = { id: newId(), name: line.name.trim(), unit: baseUnitFor(unitOf(line, cookbook)) };
+      product = { id: newId(), name: line.name.trim(), unit: baseUnitFor(unitOf(line, known)) };
       newProducts.push(product);
     }
     ingredients.push({
       product_id: product.id,
+      part_id: null,
       amount,
-      unit: amount === null ? "" : unitOf(line, cookbook),
+      unit: amount === null ? "" : unitOf(line, known),
       note: line.note.trim(),
       optional: line.optional,
     });
@@ -248,6 +303,13 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
   const [problem, setProblem] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
 
+  const recipes = byId(cookbook.recipes);
+  const known: Known = {
+    products: cookbook.products,
+    recipes: cookbook.recipes.filter((recipe) => !contains(recipe, draft.id, recipes)),
+    servings: draft.servings,
+  };
+
   const change = (values: Partial<Draft>) => {
     const next = { ...draft, ...values };
     setDraft(next);
@@ -264,11 +326,11 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
   const save = async (asNew = false) => {
     const complete: Draft = {
       ...draft,
-      lines: [...draft.lines, ...readAdding(draft.adding, cookbook)],
+      lines: [...draft.lines, ...readAdding(draft.adding, known)],
       adding: emptyLine(),
       ...(asNew && { id: newId(), base_rev: 0 }),
     };
-    const request = toRequest(complete, cookbook);
+    const request = toRequest(complete, known);
     if (typeof request === "string") {
       setProblem(request);
       return;
@@ -285,9 +347,11 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
         setConflict(true);
       } else {
         setProblem(
-          code === "offline"
-            ? "Geen verbinding met de server. Wat je hebt ingevuld blijft op deze telefoon staan."
-            : requestProblem(code),
+          code === "cycle"
+            ? "Een recept kan niet in zichzelf zitten, ook niet via een ander recept."
+            : code === "offline"
+              ? "Geen verbinding met de server. Wat je hebt ingevuld blijft op deze telefoon staan."
+              : requestProblem(code),
         );
       }
       return;
@@ -397,7 +461,7 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
                 <EditLine
                   key={line.key}
                   line={line}
-                  cookbook={cookbook}
+                  known={known}
                   onChange={(values) => setLine(line.key, values)}
                   onRemove={() =>
                     change({ lines: draft.lines.filter((other) => other.key !== line.key) })
@@ -408,7 +472,7 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
                 <LineRow
                   key={line.key}
                   line={line}
-                  cookbook={cookbook}
+                  known={known}
                   onEdit={() => setEditing(line.key)}
                 />
               ),
@@ -417,7 +481,7 @@ function RecipeForm({ title, initial, resumed, saveDraft, onRestart }: RecipeFor
         )}
         <AddLine
           line={draft.adding}
-          cookbook={cookbook}
+          known={known}
           onChange={(values) => change({ adding: { ...draft.adding, ...values } })}
           onAdd={(lines) => change({ lines: [...draft.lines, ...lines], adding: emptyLine() })}
           onPaste={(lines) => change({ lines: [...draft.lines, ...lines] })}
@@ -457,7 +521,7 @@ interface AddLineProps extends LineProps {
   onPaste: (lines: Line[]) => void;
 }
 
-function AddLine({ line, cookbook, onChange, onAdd, onPaste }: AddLineProps) {
+function AddLine({ line, known, onChange, onAdd, onPaste }: AddLineProps) {
   const amountInput = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
 
@@ -471,17 +535,17 @@ function AddLine({ line, cookbook, onChange, onAdd, onPaste }: AddLineProps) {
           nameInput.current?.focus();
           return;
         }
-        onAdd(readAdding(line, cookbook));
+        onAdd(readAdding(line, known));
         amountInput.current?.focus();
       }}
     >
       <LineFields
         line={line}
-        cookbook={cookbook}
+        known={known}
         onChange={onChange}
         amountInput={amountInput}
         nameInput={nameInput}
-        onPasteLines={(text) => onPaste(readLines(text, cookbook))}
+        onPasteLines={(text) => onPaste(readLines(text, known))}
       />
       <button type="submit" className="secondary">
         Ingrediënt toevoegen
@@ -493,16 +557,17 @@ function AddLine({ line, cookbook, onChange, onAdd, onPaste }: AddLineProps) {
 
 interface LineProps {
   line: Line;
-  cookbook: CookbookRows;
+  known: Known;
 }
 
-function LineRow({ line, cookbook, onEdit }: LineProps & { onEdit: () => void }) {
-  const product = findProduct(cookbook.products, line.name);
-  const amount = parseAmount(line.amount);
+function LineRow({ line, known, onEdit }: LineProps & { onEdit: () => void }) {
+  const part = partOf(line, known);
+  const product = part ? undefined : findProduct(known.products, line.name);
+  const amount = parseAmount(line.amount || (part ? known.servings : ""));
   const details = [
     line.note,
     line.optional && "mag je weglaten",
-    !product && "nieuw product",
+    part ? "recept" : !product && "nieuw product",
     product && !sameName(product.name, line.name) && `wordt ${product.name}`,
   ].filter(Boolean);
   return (
@@ -514,7 +579,11 @@ function LineRow({ line, cookbook, onEdit }: LineProps & { onEdit: () => void })
         onClick={onEdit}
       >
         <span className="measure">
-          {amount === null ? line.amount : formatAmount(amount, unitOf(line, cookbook))}
+          {amount === null
+            ? line.amount
+            : part
+              ? servings(amount)
+              : formatAmount(amount, unitOf(line, known))}
         </span>
         <span className="label">
           <span className="product">{line.name || "Zonder naam"}</span>
@@ -537,9 +606,11 @@ interface LineFieldsProps extends LineProps {
 
 /** The fields of one ingredient, the same for a new one and an existing one. */
 function LineFields(props: LineFieldsProps) {
-  const { line, cookbook, onChange, amountInput, nameInput, onPasteLines } = props;
-  const product = findProduct(cookbook.products, line.name);
-  const unit = unitOf(line, cookbook);
+  const { line, known, onChange, amountInput, nameInput, onPasteLines } = props;
+  const part = partOf(line, known);
+  const product = part ? undefined : findProduct(known.products, line.name);
+  const unit = unitOf(line, known);
+  const suggestedRecipes = suggest(known.recipes, line.name);
   const units = new Set([
     ...(product?.units.map((own) => own.name).filter(Boolean) ?? []),
     ...UNIT_NAMES,
@@ -552,32 +623,36 @@ function LineFields(props: LineFieldsProps) {
           ref={amountInput}
           className="quantity"
           aria-label="Hoeveelheid"
-          placeholder="Aantal"
+          placeholder={part ? known.servings : "Aantal"}
           inputMode="decimal"
           value={line.amount}
           maxLength={20}
           autoComplete="off"
           onChange={(event) => onChange({ amount: event.target.value })}
         />
-        <select
-          aria-label="Eenheid"
-          value={unit}
-          onChange={(event) => onChange({ unit: event.target.value })}
-        >
-          {[...units].map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
+        {part ? (
+          <span className="fixed">porties</span>
+        ) : (
+          <select
+            aria-label="Eenheid"
+            value={unit}
+            onChange={(event) => onChange({ unit: event.target.value })}
+          >
+            {[...units].map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        )}
       </div>
       <input
         ref={nameInput}
         className="wide"
         aria-label="Product"
-        placeholder="Product"
+        placeholder="Product of recept"
         value={line.name}
         maxLength={200}
         autoComplete="off"
-        onChange={(event) => onChange({ name: event.target.value })}
+        onChange={(event) => onChange({ name: event.target.value, part_id: null })}
         onPaste={(event) => {
           const pasted = event.clipboardData.getData("text");
           // An input would glue the lines of a copied recipe together.
@@ -587,11 +662,26 @@ function LineFields(props: LineFieldsProps) {
           }
         }}
       />
-      {!product && (
+      {!product && !part && (
         <Suggestions
-          products={suggest(cookbook.products, line.name)}
+          products={suggest(known.products, line.name)}
           onPick={(other) => onChange({ name: other.name })}
         />
+      )}
+      {!part && suggestedRecipes.length > 0 && (
+        <div className="chips" role="group" aria-label="Bekende recepten">
+          {suggestedRecipes.map((recipe) => (
+            <button
+              key={recipe.id}
+              type="button"
+              className="chip"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => onChange(asPart(line, recipe, known))}
+            >
+              Recept: {recipe.name}
+            </button>
+          ))}
+        </div>
       )}
       <input
         className="wide"
@@ -620,7 +710,7 @@ interface EditLineProps extends LineProps {
   onDone: () => void;
 }
 
-function EditLine({ line, cookbook, onChange, onRemove, onDone }: EditLineProps) {
+function EditLine({ line, known, onChange, onRemove, onDone }: EditLineProps) {
   return (
     <li className="editing">
       <form
@@ -629,7 +719,7 @@ function EditLine({ line, cookbook, onChange, onRemove, onDone }: EditLineProps)
           onDone();
         }}
       >
-        <LineFields line={line} cookbook={cookbook} onChange={onChange} />
+        <LineFields line={line} known={known} onChange={onChange} />
         <div className="actions">
           <button type="button" className="text danger" onClick={onRemove}>
             Weghalen
