@@ -28,6 +28,8 @@ export interface Product {
   aliases: string[];
   /** Ids of products that may take its place in a recipe. */
   substitutes: string[];
+  /** The weight in grams, only for a product in grams. */
+  teaspoon: number | null;
   /** Such as water: it is not bought, and a recipe never lacks it. */
   always_there: boolean;
   /** Whether we keep track of how much there is, or only of whether there is any. */
@@ -139,7 +141,7 @@ export interface CookbookRows {
 
 export type NewProduct = Pick<Product, "id" | "name" | "unit">;
 
-type StockFields = "always_there" | "counted" | "reorder" | "minimum" | "thaw_hours";
+type StockFields = "teaspoon" | "always_there" | "counted" | "reorder" | "minimum" | "thaw_hours";
 
 /** What the server does not get about its stock stays as it is. */
 export type ProductFields = Pick<Product, "name" | "unit" | "units" | "aliases" | "substitutes"> &
@@ -180,8 +182,7 @@ export type CookbookRequest =
       removed: boolean;
     };
 
-type ItemPurchase = Pick<Item, "quantity"> &
-  Partial<Pick<Item, "product_id" | "count" | "size">>;
+type ItemPurchase = Pick<Item, "quantity"> & Partial<Pick<Item, "product_id" | "count" | "size">>;
 
 export type Change =
   | ({ type: "add"; id: string; name: string } & ItemPurchase)

@@ -1153,5 +1153,144 @@
    ]
   },
   "thaws": []
+ },
+ {
+  "name": "a spoon of a spice is counted by its weight",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "kaneel",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null,
+    "teaspoon": 2.5
+   },
+   {
+    "id": "saus",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null,
+    "teaspoon": null
+   },
+   {
+    "id": "olie",
+    "unit": "ml",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null,
+    "teaspoon": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "k",
+    "product_id": "kaneel",
+    "size": 40,
+    "amount": 40,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "r",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "kaneel",
+      "amount": 2,
+      "unit": "tl",
+      "optional": false
+     },
+     {
+      "product_id": "kaneel",
+      "amount": 1,
+      "unit": "el",
+      "optional": false
+     },
+     {
+      "product_id": "kaneel",
+      "amount": 3,
+      "unit": "g",
+      "optional": false
+     },
+     {
+      "product_id": "saus",
+      "amount": 1,
+      "unit": "el",
+      "optional": false
+     },
+     {
+      "product_id": "olie",
+      "amount": 1,
+      "unit": "el",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "r",
+    "name": "r",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 5,
+     "missing": 0,
+     "takes": [
+      [
+       "k",
+       5
+      ]
+     ]
+    },
+    {
+     "needed": 7.5,
+     "missing": 0,
+     "takes": [
+      [
+       "k",
+       7.5
+      ]
+     ]
+    },
+    {
+     "needed": 3,
+     "missing": 0,
+     "takes": [
+      [
+       "k",
+       3
+      ]
+     ]
+    },
+    {
+     "needed": 15,
+     "missing": 15,
+     "takes": []
+    },
+    {
+     "needed": 15,
+     "missing": 15,
+     "takes": []
+    }
+   ]
+  },
+  "thaws": []
  }
 ]
