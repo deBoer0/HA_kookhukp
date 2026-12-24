@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { allocateInOrder } from "./allocation";
 import type { BaseUnit } from "./amounts";
-import { byId, type Ingredient, type Meal, type Product, type Recipe } from "./model";
+import { byId, type Ingredient, type Lot, type Meal, type Product, type Recipe } from "./model";
 import { collectNeeds, formatNeed, suggestPurchase } from "./needs";
 
 const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number | null = null) =>
@@ -12,6 +13,11 @@ const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number 
     last_size: last,
     aliases: [],
     substitutes: [],
+    counted: true,
+    reorder: "never",
+    minimum: null,
+    thaw_hours: null,
+    last_place: null,
     removed: false,
     rev: 1,
   }) satisfies Product;
@@ -43,6 +49,7 @@ const meal = (recipe_id: string | null, servings = 4) =>
     name: "",
     servings,
     listed: false,
+    cooked: false,
     removed: false,
     rev: 1,
   }) satisfies Meal;
@@ -95,5 +102,22 @@ test("does not expect you to buy a pinch of salt or what may be left out", () =>
     { text: "", buy: "", meals: ["a"], likely: false },
     { text: "50 g", buy: "50 g", meals: ["a"], likely: false },
     { text: "2 tenen", buy: "", meals: ["a"], likely: true },
+  ]);
+});
+
+test("leaves out what is in the house", () => {
+  const products = [product("pasta", "g", [500]), product("ui", "stuks"), product("zout", "g")];
+  const recipes = [
+    recipe("a", [line("pasta", 800), line("ui", 2, "stuks"), line("zout", 1, "snuf")]),
+  ];
+  const lot = (product_id: string, amount: number | null) =>
+    ({ id: product_id, product_id, amount, size: null, place: "pantry" }) as Lot;
+  const stock = [lot("pasta", 400), lot("ui", 2), lot("zout", null)];
+  const allocated = allocateInOrder([meal("a")], recipes, products, stock);
+  const needs = collectNeeds([meal("a")], byId(recipes), byId(products), allocated);
+  expect(needs.map((need) => [formatNeed(need), need.likely])).toEqual([
+    ["400 g", true],
+    ["", false],
+    ["", false],
   ]);
 });

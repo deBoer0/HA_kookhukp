@@ -1,3 +1,4 @@
+import type { Line } from "./allocation";
 import { convert, formatAmount, formatSize, type Purchase, purchase } from "./amounts";
 import type { Meal, Product, Recipe } from "./model";
 
@@ -20,6 +21,8 @@ export function collectNeeds(
   meals: Meal[],
   recipes: ReadonlyMap<string, Recipe>,
   products: ReadonlyMap<string, Product>,
+  /** Leave out what is in the house. */
+  allocated?: ReadonlyMap<string, Line[]>,
 ): Need[] {
   const needs = new Map<string, Need>();
   for (const meal of meals) {
@@ -44,10 +47,16 @@ export function collectNeeds(
       if (line.amount === null) {
         continue;
       }
+      const stock = allocated?.get(meal.id)?.find((other) => other.ingredient === line);
+      if (stock && !isShort(stock)) {
+        continue;
+      }
       need.likely ||= !line.optional;
       const factor = meal.servings / recipe.servings;
       const converted = convert(line.amount * factor, line.unit, product);
-      if (converted.type === "amount") {
+      if (stock?.missing) {
+        need.total += stock.missing;
+      } else if (converted.type === "amount") {
         need.total += converted.value;
       } else if (converted.type === "packages") {
         need.packages += converted.value;
@@ -58,6 +67,10 @@ export function collectNeeds(
   }
   return [...needs.values()];
 }
+
+/** Whether there is not enough in the house. */
+export const isShort = ({ missing, takes }: Line) =>
+  missing === null ? takes.length === 0 : missing > 1e-6;
 
 /** The size that was chosen last, or the first one that is known. */
 export const usualSize = (product: Product): number | null =>
@@ -89,10 +102,12 @@ export function suggestPurchase(need: Need): Purchase {
 
 /** Everything that is needed, as text. */
 export function formatNeed({ product, total, packages, loose }: Need): string {
-  const rounded = product.unit === "stuks" ? Math.round(total * 100) / 100 : Math.ceil(total - 1e-6);
+  const rounded =
+    product.unit === "stuks" ? Math.round(total * 100) / 100 : Math.ceil(total - 1e-6);
   return [
     total > 0 && formatSize(rounded, product.unit),
-    packages > 0 && `${formatAmount(packages, "stuks")} ${packages > 1 ? "verpakkingen" : "verpakking"}`,
+    packages > 0 &&
+      `${formatAmount(packages, "stuks")} ${packages > 1 ? "verpakkingen" : "verpakking"}`,
     ...loose,
   ]
     .filter(Boolean)

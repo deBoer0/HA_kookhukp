@@ -28,6 +28,47 @@ export interface Product {
   aliases: string[];
   /** Ids of products that may take its place in a recipe. */
   substitutes: string[];
+  /** Whether we keep track of how much there is, or only of whether there is any. */
+  counted: boolean;
+  /** When it goes to the shopping list by itself. */
+  reorder: "never" | "opened" | "minimum" | "empty";
+  minimum: number | null;
+  /** In the refrigerator. 0 is for what can be cooked frozen. */
+  thaw_hours: number | null;
+  /** Where it was put away the last time. */
+  last_place: Place | null;
+  removed: boolean;
+  rev: number;
+}
+
+export type Place = "pantry" | "fridge" | "freezer";
+
+/**
+ * What was put away together: a number of packs of one size, or a loose amount.
+ * How many packs are closed follows from what is left: 900 g in packs of 500 g is
+ * one closed pack and one open one.
+ */
+export interface Lot {
+  id: string;
+  product_id: string;
+  size: number | null;
+  /** In the unit of the product. Null: there is some, but we do not know how much. */
+  amount: number | null;
+  /** Whether one of the packs is open. */
+  opened: boolean;
+  place: Place;
+  best_before: string | null;
+  thawed_on: string | null;
+  added_at: number;
+  removed: boolean;
+  rev: number;
+}
+
+/** What is set in Home Assistant. There is one of these. */
+export interface Settings {
+  id: string;
+  meal_times: Record<Slot, string>;
+  remind_at: string;
   removed: boolean;
   rev: number;
 }
@@ -67,6 +108,7 @@ export interface Meal {
   servings: number;
   /** Whether its products went to the shopping list. */
   listed: boolean;
+  cooked: boolean;
   removed: boolean;
   rev: number;
 }
@@ -86,9 +128,17 @@ export interface CookbookRows {
   recipes: Recipe[];
   meals: Meal[];
   weekly: Weekly[];
+  stock: Lot[];
+  settings: Settings[];
 }
 
 export type NewProduct = Pick<Product, "id" | "name" | "unit">;
+
+type StockFields = "counted" | "reorder" | "minimum" | "thaw_hours";
+
+/** What the server does not get about its stock stays as it is. */
+export type ProductFields = Pick<Product, "name" | "unit" | "units" | "aliases" | "substitutes"> &
+  Partial<Pick<Product, StockFields>>;
 
 /** Unlike changes of the shopping list, these need a connection. */
 export type CookbookRequest =
@@ -103,14 +153,14 @@ export type CookbookRequest =
       type: "kookhulp/product/save";
       key: string;
       base_rev: number;
-      product: Omit<Product, "id" | "last_size" | "removed" | "rev">;
+      product: ProductFields;
       new_products: NewProduct[];
     }
   | {
       type: "kookhulp/meal/save";
       key: string;
       base_rev: number;
-      meal: Omit<Meal, "id" | "listed" | "removed" | "rev">;
+      meal: Omit<Meal, "id" | "listed" | "cooked" | "removed" | "rev">;
     }
   | {
       type: "kookhulp/weekly/save";
@@ -134,7 +184,40 @@ export type Change =
   | ({ type: "edit"; id: string; name?: string } & Partial<ItemPurchase>)
   | { type: "check"; id: string; checked: boolean }
   | { type: "remove"; ids: string[] }
-  | { type: "restore"; ids: string[] };
+  | { type: "restore"; ids: string[] }
+  | StockChange;
+
+export interface Take {
+  /** Of the lot. */
+  id: string;
+  /** Null: all of it. */
+  amount: number | null;
+}
+
+export type StockChange =
+  | ({
+      type: "stock_add";
+      id: string;
+      opened?: boolean;
+      best_before?: string | null;
+      /** The item of the shopping list that is put away. */
+      item_id?: string;
+    } & Pick<Lot, "product_id" | "size" | "amount" | "place">)
+  /** The amount is what is added or, below zero, what is taken. */
+  | { type: "stock_change"; id: string; amount: number; opened?: boolean }
+  | { type: "stock_edit"; id: string; place?: Place; best_before?: string | null }
+  /** Without an amount the lot itself moves, otherwise a part of it gets new_id. */
+  | {
+      type: "stock_move";
+      id: string;
+      new_id: string;
+      amount: number | null;
+      place: Place;
+      best_before: string | null;
+    }
+  | { type: "stock_remove" | "stock_restore"; ids: string[] }
+  /** The id is that of the meal. */
+  | { type: "cook"; id: string; cooked: boolean; takes: Take[] };
 
 /** A change with a unique number, so that sending it twice does no harm. */
 export type Op = Change & { op_id: string };
@@ -214,10 +297,22 @@ export function applyOps(items: Items, ops: Op[]): Items {
       case "restore":
         op.ids.forEach((id) => update(id, { removed: false }));
         break;
+      case "stock_add":
+        if (op.item_id) {
+          update(op.item_id, { removed: true });
+        }
+        break;
     }
   }
   return result;
 }
+
+export const SLOTS: Slot[] = ["breakfast", "lunch", "dinner"];
+
+export const byMoment = (a: Meal, b: Meal) =>
+  a.date.localeCompare(b.date) ||
+  SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot) ||
+  (a.id < b.id ? -1 : 1);
 
 export const sameName = (a: string, b: string) =>
   a.trim().toLocaleLowerCase("nl") === b.trim().toLocaleLowerCase("nl");

@@ -5,13 +5,20 @@ import type { CookbookRows, Item, Op, Recipe } from "./model";
 import { Storage } from "./storage";
 import { Sync } from "./sync";
 
-const NOTHING: CookbookRows = { products: [], recipes: [], meals: [], weekly: [] };
+const NOTHING: CookbookRows = {
+  products: [],
+  recipes: [],
+  meals: [],
+  weekly: [],
+  stock: [],
+  settings: [],
+};
 
 /** A server that applies "add" and "check", behind a connection we can break. */
 class FakeServer {
   items = new Map<string, Item>();
   received: string[] = [];
-  cookbook: CookbookRows = { products: [], recipes: [], meals: [], weekly: [] };
+  cookbook: CookbookRows = { ...NOTHING };
   refuse?: unknown;
   rev = 0;
   mode: "ok" | "silent" | "loses-answer" | "not-loaded" = "ok";
@@ -100,7 +107,7 @@ class FakeServer {
       if (this.mode === "loses-answer") {
         return new Promise(() => {});
       }
-      return { items: changed, products: [], rejected: [] };
+      return { items: changed, products: [], stock: [], meals: [], rejected: [] };
     },
   } as unknown as Connection;
 

@@ -1,16 +1,20 @@
 import { type FormEvent, useRef, useState } from "react";
 import {
   addPurchases,
+  type BaseUnit,
+  baseUnitFor,
   formatSize,
+  parseLine,
   parsePurchase,
   parseSize,
   type Purchase,
   type Sized,
 } from "./amounts";
 import { suggest, Suggestions } from "./fields";
-import { findProduct, type Item, newId, type Product, sameName } from "./model";
+import { findProduct, type Item, type Lot, newId, type Product, sameName } from "./model";
 import { usualSize } from "./needs";
 import { Icon, icons } from "./shell";
+import { toLot } from "./lots";
 import type { Sync } from "./sync";
 
 interface SizesProps {
@@ -190,7 +194,7 @@ export function AddPurchase({ products, placeholder, onAdd }: AddPurchaseProps) 
 interface EditPurchaseProps {
   products: Product[];
   name: string;
-  purchase: Purchase;
+  purchase?: Purchase;
   /** When it is about one certain product. */
   fixedName?: boolean;
   onSave: (name: string, purchase: Purchase, product: Product | undefined) => void;
@@ -271,6 +275,46 @@ export function addToList(sync: Sync, product: Product, extra: Purchase): void {
   }
   const purchase = item.checked ? extra : addPurchases(item, extra, product.unit);
   sync.change({ type: "edit", id: item.id, product_id: product.id, ...pick(purchase) });
+}
+
+/** Guess in what a new product is counted: "2 x 1 l" is a liquid. */
+function guessUnit(quantity: string): BaseUnit {
+  const size = quantity.replace(/^\d+\s*[x×*]\s*/i, "");
+  return baseUnitFor(parseLine(`${size} product`)?.unit ?? "");
+}
+
+/** Save the product if it is new. That is the only part that needs a connection. */
+export async function ensureProduct(
+  sync: Sync,
+  name: string,
+  purchase: Purchase,
+  known: Product | undefined,
+): Promise<{ product: Product; bought: Purchase }> {
+  if (known) {
+    return { product: known, bought: purchase };
+  }
+  const id = newId();
+  const unit = guessUnit(purchase.quantity);
+  await sync.request({
+    type: "kookhulp/product/save",
+    key: id,
+    base_rev: 0,
+    product: { name, unit, units: [], aliases: [], substitutes: [] },
+    new_products: [],
+  });
+  const product = sync.getState().cookbook!.products.find((row) => row.id === id)!;
+  return { product, bought: parsePurchase(purchase.quantity, null, product) };
+}
+
+/** What we put away of something on the list, which can have only a text. */
+export function readQuantity(bought: Purchase, product: Product): Pick<Lot, "size" | "amount"> {
+  if (bought.count !== null) {
+    return toLot(bought, product);
+  }
+  // An amount that a recipe asked for, such as 330 g, is not a size that is sold.
+  const { count, size } = parsePurchase(bought.quantity, null, product);
+  const amount = product.counted && count !== null && size !== null ? count * size : null;
+  return { size: null, amount };
 }
 
 /** Only the purchase, also of something that has more fields. */

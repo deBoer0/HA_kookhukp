@@ -1,12 +1,15 @@
 # Kookhulp
 
-Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen recepten en een weekplanning. Voorraad volgt later.
+Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen recepten, een weekplanning en de voorraad in huis.
 
 - Wijzigingen verschijnen direct op de andere telefoon.
 - Zonder bereik kun je de lijst openen, aanvullen en afvinken. De telefoon verstuurt dat zodra er weer verbinding is en de app openstaat.
 - Recepten reken je om naar een ander aantal porties. Recepten en planning kun je zonder bereik lezen; opslaan heeft verbinding nodig, zodat er geen twee versies van een recept ontstaan.
 - In de planning kies je per dag wat jullie eten, met een recept of alleen een naam. “Lijst maken” zet wat daarvoor nodig is op de boodschappenlijst, samen met wat jullie elke week kopen.
 - Een product kan maten hebben, zoals 350 g en 600 g. De laatst gekozen maat staat de volgende keer klaar.
+- Bij Voorraad zie je wat er in de kast, koelkast en vriezer ligt. Je vult het zelf aan, of via “Opruimen” na het boodschappen doen. “Gekookt” boekt de ingrediënten af. Dit kan allemaal ook zonder bereik.
+- “Lijst maken” en de planning houden rekening met de voorraad. Per product stel je in of het vanzelf op de boodschappenlijst komt, bijvoorbeeld als de laatste verpakking opengaat.
+- Moet er iets uit de vriezer voor een geplande maaltijd, dan krijgen de telefoons op tijd een melding met de knop “Ligt eruit”.
 - Een product kan andere namen hebben (uien is ook ui) en vervangers (rode ui mag in plaats van ui).
 - Iedereen logt in met het eigen Home Assistant-account.
 
@@ -19,6 +22,10 @@ Nodig: Home Assistant 2026.10 of nieuwer. Maak eerst een back-up.
 3. Ga naar **Instellingen → Apparaten & diensten → Integratie toevoegen** en kies **Kookhulp**.
 
 Kookhulp staat daarna in het zijmenu, ook in de companion app. Die ingang heeft verbinding nodig.
+
+## Ontdooimeldingen
+
+De meldingen komen via de companion app van Home Assistant, standaard om 20:00 uur en, als niemand bevestigt, nog eens om 22:00 uur. Alle telefoons met de companion app krijgen ze. Kies andere telefoons of tijden, en hoe laat jullie eten, bij **Instellingen → Apparaten & diensten → Kookhulp → Configureren**. Hoe lang iets moet ontdooien, stel je per product in; tot die tijd rekent Kookhulp met 24 uur.
 
 ## Bijwerken
 

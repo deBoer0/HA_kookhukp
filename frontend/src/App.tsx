@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Cook } from "./Cook";
 import { EditMeal, MakeList, Planning } from "./Planning";
 import { EditProduct, Products } from "./Products";
+import { PutAway } from "./PutAway";
 import { EditRecipe } from "./RecipeForm";
 import { RecipePage, Recipes } from "./Recipes";
 import { Shopping } from "./Shopping";
 import { Icon, icons, type Shell, ShellContext, type Toast, type View } from "./shell";
+import { Stock, StockProduct } from "./Stock";
 import type { Sync } from "./sync";
 import { WeeklyProducts } from "./WeeklyProducts";
 
@@ -32,7 +35,7 @@ export function App({ sync, onLogin, onMenu }: Props) {
   );
   const tab = tabOf(view);
   // Going from tab to tab does not make the way back longer.
-  const atTab = ["shopping", "planning", "recipes"].includes(view.page);
+  const atTab = ["shopping", "planning", "stock", "recipes"].includes(view.page);
   const hasData = state.pending > 0 || state.items.length > 0 || state.cookbook !== null;
 
   return (
@@ -83,6 +86,12 @@ export function App({ sync, onLogin, onMenu }: Props) {
               onClick={() => navigate({ page: "planning" }, atTab)}
             />
             <Tab
+              label="Voorraad"
+              icon={icons.stock}
+              active={tab === "stock"}
+              onClick={() => navigate({ page: "stock" }, atTab)}
+            />
+            <Tab
               label="Recepten"
               icon={icons.recipes}
               active={tab === "recipes"}
@@ -112,17 +121,28 @@ export function App({ sync, onLogin, onMenu }: Props) {
   );
 }
 
-function tabOf({ page }: View): "shopping" | "planning" | "recipes" {
-  if (page === "shopping") {
+function tabOf({ page }: View): "shopping" | "planning" | "stock" | "recipes" {
+  if (page === "shopping" || page === "put-away") {
     return "shopping";
   }
-  return ["planning", "weekly", "make-list", "edit-meal"].includes(page) ? "planning" : "recipes";
+  if (page === "stock" || page === "stock-product") {
+    return "stock";
+  }
+  return ["planning", "weekly", "make-list", "edit-meal", "cook"].includes(page) ? "planning" : "recipes";
 }
 
 function Page({ view }: { view: View }) {
   switch (view.page) {
     case "shopping":
       return <Shopping />;
+    case "put-away":
+      return <PutAway />;
+    case "stock":
+      return <Stock />;
+    case "stock-product":
+      return <StockProduct key={view.id} id={view.id} />;
+    case "cook":
+      return <Cook key={view.id} id={view.id} />;
     case "recipes":
       return <Recipes />;
     case "products":

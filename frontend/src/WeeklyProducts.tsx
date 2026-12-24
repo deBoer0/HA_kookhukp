@@ -1,15 +1,9 @@
 import { useState } from "react";
-import { type BaseUnit, baseUnitFor, parseLine, parsePurchase, type Purchase } from "./amounts";
+import type { Purchase } from "./amounts";
 import { newId, type Product, type Weekly } from "./model";
-import { AddPurchase, EditPurchase, pick } from "./purchase";
+import { AddPurchase, EditPurchase, ensureProduct, pick } from "./purchase";
 import { requestProblem } from "./Recipes";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
-
-/** Guess in what a new product is counted: "2 x 1 l" is a liquid. */
-function guessUnit(quantity: string): BaseUnit {
-  const size = quantity.replace(/^\d+\s*[x×*]\s*/i, "");
-  return baseUnitFor(parseLine(`${size} product`)?.unit ?? "");
-}
 
 export function WeeklyProducts() {
   const { state, sync, showToast } = useShell();
@@ -48,23 +42,12 @@ export function WeeklyProducts() {
     }
     setProblem(null);
     const save = async () => {
-      const unit = known?.unit ?? guessUnit(purchase.quantity);
-      const id = known?.id ?? newId();
-      if (!known) {
-        await sync.request({
-          type: "kookhulp/product/save",
-          key: id,
-          base_rev: 0,
-          product: { name, unit, units: [], aliases: [], substitutes: [] },
-          new_products: [],
-        });
-      }
-      const bought = known ? purchase : parsePurchase(purchase.quantity, null, { unit, units: [] });
+      const { product, bought } = await ensureProduct(sync, name, purchase, known);
       await sync.request({
         type: "kookhulp/weekly/save",
         key: newId(),
         base_rev: 0,
-        weekly: { product_id: id, ...bought },
+        weekly: { product_id: product.id, ...bought },
       });
     };
     save().catch(failed);
