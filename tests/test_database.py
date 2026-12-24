@@ -187,6 +187,7 @@ def test_update_keeps_the_shopping_list(path: Path) -> None:
         assert names(database) == ["Melk"]
         assert database.cookbook.read() == {"products": [], "recipes": []}
         assert database.planning.read() == {"meals": [], "weekly": []}
+        assert database.stock.read() == []
         database.close()
 
 

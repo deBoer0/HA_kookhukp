@@ -12,7 +12,9 @@ from . import websocket_api
 from .const import DOMAIN, PANEL_URL_PATH
 from .database import Database
 from .http import AppView, load_app_files
+from .settings import Settings
 from .store import Store
+from .thaw import ThawReminder
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -30,7 +32,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: KookhulpConfigEntry) -> bool:
     """Open the database and show the app in the sidebar."""
-    store = Store(hass, Database(Path(hass.config.path(DOMAIN, f"{DOMAIN}.db"))))
+    settings = Settings.from_options(entry.options)
+    database = Database(Path(hass.config.path(DOMAIN, f"{DOMAIN}.db")))
+    store = Store(hass, database, settings)
     await store.async_open()
     entry.runtime_data = store
 
@@ -43,6 +47,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KookhulpConfigEntry) -> 
         sidebar_icon="mdi:chef-hat",
         module_url=view.panel_url,
     )
+    for stop in ThawReminder(hass, store, settings).async_start():
+        entry.async_on_unload(stop)
+    store.async_send_settings()
     return True
 
 

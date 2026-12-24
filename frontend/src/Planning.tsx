@@ -1,20 +1,25 @@
 import { useState } from "react";
+import { allocate, allocateInOrder, findThaws, type Line, type Thaw } from "./allocation";
 import { type Purchase } from "./amounts";
 import { addDays, daysBetween, longDay, mondayOf, shortDay, today, weekTitle } from "./dates";
 import { Field, SaveButton } from "./fields";
 import {
   byId,
+  byMoment,
   type CookbookRequest,
   type CookbookRows,
+  type Lot,
   type Meal,
   newId,
   type Product,
   type Slot,
 } from "./model";
-import { collectNeeds, formatNeed, suggestPurchase } from "./needs";
+import { collectNeeds, formatNeed, isShort, type Need, suggestPurchase } from "./needs";
 import { addToList, EditPurchase, findItem, pick } from "./purchase";
 import { requestProblem, servings, Stepper } from "./Recipes";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
+import { formatRounded, formatTotal, isLastOpened, totalOf } from "./lots";
+import { ThawLine, ThawTime, thawDeadline, thawNames } from "./thaw";
 
 const SLOTS: [Slot, string][] = [
   ["dinner", "Avondeten"],
@@ -31,6 +36,9 @@ export function Planning({ week }: { week?: string }) {
   const { cookbook } = state;
   const monday = week ?? mondayOf(today());
   const days = Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+  const upcoming = cookbook?.meals.filter((meal) => !meal.cooked && meal.date >= today()) ?? [];
+  const allocated = cookbook ? allocate(upcoming, cookbook) : new Map<string, Line[]>();
+  const thaws = cookbook ? findThaws(cookbook) : [];
   const goTo = (start: string) => navigate({ page: "planning", week: start }, true);
 
   return (
@@ -76,7 +84,7 @@ export function Planning({ week }: { week?: string }) {
               </button>
             </div>
             {days.map((day) => (
-              <Day key={day} day={day} cookbook={cookbook} />
+              <Day key={day} day={day} cookbook={cookbook} allocated={allocated} thaws={thaws} />
             ))}
           </>
         )}
@@ -85,7 +93,55 @@ export function Planning({ week }: { week?: string }) {
   );
 }
 
-function Day({ day, cookbook }: { day: string; cookbook: CookbookRows }) {
+/** What to know about the stock for one meal. */
+function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urgent: boolean }[] {
+  // Without any stock this would only repeat the recipes.
+  if (cookbook.stock.length === 0) {
+    return [];
+  }
+  const absent: string[] = [];
+  const notes: { text: string; urgent: boolean }[] = [];
+  for (const line of lines) {
+    const { product, ingredient, needed, missing, takes } = line;
+    if (ingredient.optional || ingredient.amount === null) {
+      continue;
+    }
+    const size = (amount: number) => formatRounded(amount, product.unit);
+    if (isShort(line)) {
+      if (takes.length && needed !== null && missing !== null) {
+        const left = `${size(needed - missing)} over`;
+        notes.push({
+          text: `Te weinig ${product.name}: ${size(needed)} nodig, ongeveer ${left}`,
+          urgent: true,
+        });
+      } else {
+        absent.push(product.name);
+      }
+      continue;
+    }
+    const own = cookbook.stock.filter((lot) => lot.product_id === product.id);
+    if (takes.some(({ lot }) => lot.product_id === product.id) && isLastOpened(own)) {
+      const left = size(totalOf(own) ?? 0);
+      notes.push({
+        text: `Let op: laatste ${product.name} is aangebroken, nog ongeveer ${left}`,
+        urgent: false,
+      });
+    }
+  }
+  if (absent.length) {
+    notes.push({ text: `Niet in huis: ${absent.join(", ")}`, urgent: false });
+  }
+  return notes;
+}
+
+interface DayProps {
+  day: string;
+  cookbook: CookbookRows;
+  allocated: ReadonlyMap<string, Line[]>;
+  thaws: Thaw[];
+}
+
+function Day({ day, cookbook, allocated, thaws }: DayProps) {
   const { navigate } = useShell();
   const meals = cookbook.meals.filter((meal) => meal.date === day);
   return (
@@ -108,34 +164,58 @@ function Day({ day, cookbook }: { day: string; cookbook: CookbookRows }) {
             const details = [
               meal.slot !== "dinner" && slotName(meal.slot),
               meal.recipe_id && servings(meal.servings),
-              meal.listed && "op de lijst gezet",
+              meal.cooked ? "gekookt" : meal.listed && "op de lijst gezet",
             ].filter(Boolean);
+            const notes = stockNotes(allocated.get(meal.id) ?? [], cookbook);
+            const thaw = thaws.find((row) => row.meal.id === meal.id);
+            const canCook = recipe && !meal.cooked && day <= today();
             return (
-              <li key={meal.id}>
-                <button
-                  type="button"
-                  className="toggle"
-                  onClick={() =>
-                    navigate(
-                      recipe
-                        ? { page: "recipe", id: recipe.id, servings: meal.servings }
-                        : { page: "edit-meal", id: meal.id },
-                    )
-                  }
-                >
-                  <span className="label">
-                    <span className="product">{recipe?.name ?? meal.name}</span>
-                    {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label={`${recipe?.name ?? meal.name} wijzigen`}
-                  onClick={() => navigate({ page: "edit-meal", id: meal.id })}
-                >
-                  <Icon path={icons.edit} />
-                </button>
+              <li key={meal.id} className="meal">
+                <div className="row">
+                  <button
+                    type="button"
+                    className="toggle"
+                    onClick={() =>
+                      navigate(
+                        recipe
+                          ? { page: "recipe", id: recipe.id, servings: meal.servings }
+                          : { page: "edit-meal", id: meal.id },
+                      )
+                    }
+                  >
+                    <span className="label">
+                      <span className="product">{recipe?.name ?? meal.name}</span>
+                      {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={`${recipe?.name ?? meal.name} wijzigen`}
+                    onClick={() => navigate({ page: "edit-meal", id: meal.id })}
+                  >
+                    <Icon path={icons.edit} />
+                  </button>
+                </div>
+                {(notes.length > 0 || thaw || canCook) && (
+                  <div className="extra">
+                    {notes.map(({ text, urgent }) => (
+                      <p key={text} className={urgent ? "person urgent" : "person"}>
+                        {text}
+                      </p>
+                    ))}
+                    {thaw && <ThawLine thaw={thaw} />}
+                    {canCook && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => navigate({ page: "cook", id: meal.id })}
+                      >
+                        Gekookt
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -201,6 +281,28 @@ function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
     .filter((row) => row.recipe_id)
     .reduce<Meal | null>((last, row) => (last && last.rev > row.rev ? last : row), null);
   const portions = count ?? latest?.servings ?? recipe?.servings ?? 2;
+
+  // Tell right away when something has to come out of the freezer, or cannot in time.
+  const draft: Meal | null =
+    dish && day
+      ? {
+          ...dish,
+          id,
+          date: day,
+          slot,
+          servings: portions,
+          listed: false,
+          cooked: meal?.cooked ?? false,
+          removed: false,
+          rev: 0,
+        }
+      : null;
+  const thaw =
+    draft &&
+    findThaws({
+      ...cookbook,
+      meals: [...cookbook.meals.filter((row) => row.id !== id), draft],
+    }).find((row) => row.meal.id === id);
 
   const typed = search.trim();
   const found = cookbook.recipes.filter((row) =>
@@ -275,7 +377,9 @@ function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
           </p>
         )}
         {state.status !== "online" && !problem && (
-          <p className="notice">Zonder verbinding kun je de planning bekijken, maar niet wijzigen.</p>
+          <p className="notice">
+            Zonder verbinding kun je de planning bekijken, maar niet wijzigen.
+          </p>
         )}
         <div className="fields">
           <Field label="Dag">
@@ -314,6 +418,18 @@ function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
               </button>
             </div>
             {dish.recipe_id && <Stepper value={portions} onChange={setCount} />}
+            {thaw && (
+              <p className={thaw.latest <= new Date() ? "notice warning" : "notice"} role="status">
+                {thaw.latest <= new Date()
+                  ? `${thawNames(thaw)} ligt in de vriezer en ${thawDeadline(thaw)}. Kies iets anders of ontdooi het sneller.`
+                  : `Haal ${thawNames(thaw)} uit de vriezer, ${thawDeadline(thaw)}. Je krijgt daar een melding van.`}
+              </p>
+            )}
+            {[...new Set(thaw?.parts.map(({ product }) => product))]
+              .filter((product) => product.thaw_hours === null)
+              .map((product) => (
+                <ThawTime key={product.id} product={product} />
+              ))}
           </>
         ) : (
           <>
@@ -398,6 +514,11 @@ interface Proposal {
   checked: boolean;
 }
 
+const byProduct = (needs: Need[]) => new Map(needs.map((need) => [need.product.id, need]));
+
+const inStock = (lots: Lot[], product: Product) =>
+  totalOf(lots) === null ? "in huis" : `${formatTotal(lots, product)} in huis`;
+
 export function MakeList() {
   const { state } = useShell();
   return state.cookbook ? (
@@ -427,16 +548,51 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
   const products = byId(cookbook.products);
 
   const apply = (proposal: Proposal): Proposal => ({ ...proposal, ...changes[proposal.key] });
-  const forMeals = collectNeeds(meals, byId(cookbook.recipes), products)
-    .map((need) =>
-      apply({
+  const recipes = byId(cookbook.recipes);
+  // What is in the house is first of all for meals that are on the list already.
+  const reserved = cookbook.meals.filter(
+    (meal) => meal.listed && !meal.cooked && meal.date >= today(),
+  );
+  const allocated = allocateInOrder(
+    [...reserved, ...[...meals].sort(byMoment)],
+    cookbook.recipes,
+    cookbook.products,
+    cookbook.stock,
+  );
+  const inHouse = (product: Product) =>
+    cookbook.stock.filter((lot) => lot.product_id === product.id);
+  const missing = byProduct(collectNeeds(meals, recipes, products, allocated));
+  const forMeals = collectNeeds(meals, recipes, products)
+    .map((need) => {
+      const short = missing.get(need.product.id);
+      const substitutes = new Set(
+        meals.flatMap(({ id }) =>
+          allocated
+            .get(id)!
+            .flatMap((line) =>
+              line.product.id === need.product.id
+                ? line.takes.flatMap(({ lot }) =>
+                    lot.product_id === need.product.id ? [] : products.get(lot.product_id)!.name,
+                  )
+                : [],
+            ),
+        ),
+      );
+      const own = inHouse(need.product);
+      return apply({
         key: `meal:${need.product.id}`,
         product: need.product,
-        needed: [formatNeed(need), `voor ${need.meals.join(", ")}`].filter(Boolean).join(" "),
-        purchase: suggestPurchase(need),
-        checked: need.likely,
-      }),
-    )
+        needed: [
+          [formatNeed(need), `voor ${need.meals.join(", ")}`].filter(Boolean).join(" "),
+          own.length > 0 && inStock(own, need.product),
+          substitutes.size > 0 && `kan met ${[...substitutes].join(", ")}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        purchase: suggestPurchase(short?.likely ? short : need),
+        checked: short?.likely ?? false,
+      });
+    })
     .sort((a, b) => a.product.name.localeCompare(b.product.name, "nl"));
   const weekly = cookbook.weekly
     .flatMap((row) => {
@@ -447,6 +603,7 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
         ? apply({
             key: `weekly:${row.id}`,
             product,
+            needed: inHouse(product).length ? inStock(inHouse(product), product) : undefined,
             listedOn: recent ? row.listed_on! : undefined,
             purchase: pick(row),
             checked: !recent,
@@ -483,7 +640,8 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
     chosen.forEach(({ product, purchase }) => addToList(sync, product, purchase));
     navigate({ page: "shopping" }, true);
     showToast({
-      text: chosen.length === 1 ? "1 product op de lijst." : `${chosen.length} producten op de lijst.`,
+      text:
+        chosen.length === 1 ? "1 product op de lijst." : `${chosen.length} producten op de lijst.`,
     });
   };
 
@@ -565,7 +723,9 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
             elke week kopen.
           </p>
         ) : (
-          <p className="hint">Haal weg wat er nog in huis is.</p>
+          <p className="hint">
+            Wat volgens de voorraad genoeg in huis is, staat uit. Pas aan wat niet klopt.
+          </p>
         )}
         {open.length > 0 && (
           <div className="chips" role="group" aria-label="Maaltijden">

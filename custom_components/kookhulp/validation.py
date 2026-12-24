@@ -1,5 +1,6 @@
 """Checks that apply to all kinds of data."""
 
+from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -9,6 +10,17 @@ NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=200))
 QUANTITY = vol.All(str, vol.Strip, vol.Length(max=100))
 AMOUNT = vol.All(vol.Any(int, float), vol.Range(min=0, min_included=False, max=1e6))
 REV = vol.All(int, vol.Range(min=0))
+
+IDS = vol.All([ID], vol.Length(min=1, max=1000))
+
+
+def DAY(value: Any) -> str:  # noqa: N802
+    """Check a date and return it as it is stored, such as 2026-12-24."""
+    try:
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError) as err:
+        raise vol.Invalid("expected a date") from err
+
 
 SET_REMOVED = {vol.Required("key"): ID, vol.Required("removed"): bool}
 

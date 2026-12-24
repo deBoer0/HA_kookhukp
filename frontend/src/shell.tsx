@@ -2,10 +2,12 @@ import { createContext, type ReactNode, useContext } from "react";
 import type { State, Sync } from "./sync";
 
 export type View =
-  | { page: "shopping" | "recipes" | "products" | "weekly" | "make-list" }
+  | { page: "shopping" | "recipes" | "products" | "weekly" | "make-list" | "stock" | "put-away" }
   /** The week that starts on this monday, or the current one. */
   | { page: "planning"; week?: string }
   | { page: "recipe"; id: string; servings?: number }
+  /** For cook this is the meal. */
+  | { page: "stock-product" | "cook"; id: string }
   /** The day and recipe are for a new one. */
   | { page: "edit-meal"; id?: string; date?: string; recipe?: string }
   /** Without an id this is for a new one. */
@@ -51,6 +53,8 @@ export const icons = {
   next: "M9.4 6 8 7.4l4.6 4.6L8 16.6 9.4 18l6-6z",
   recipes:
     "M11 9H9V2H7v7H5V2H3v7c0 2.1 1.7 3.8 3.8 4v9h2.5v-9c2-.2 3.7-1.9 3.7-4V2h-2zm5-3v8h2.5v8H21V2c-2.8 0-5 2.2-5 4z",
+  stock:
+    "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v6h14V5zm0 8v6h14v-6zm5-6h4v2h-4zm0 8h4v2h-4z",
   remove: "M5 11h14v2H5z",
 };
 

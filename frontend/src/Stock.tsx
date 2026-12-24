@@ -1,0 +1,498 @@
+import { useState } from "react";
+import { formatSize, parseSize, type Purchase } from "./amounts";
+import { addDays, shortDay, today } from "./dates";
+import { Field } from "./fields";
+import { type CookbookRows, type Lot, newId, type Place, type Product } from "./model";
+import { AddPurchase, EditPurchase, ensureProduct } from "./purchase";
+import { requestProblem } from "./Recipes";
+import { Header, Icon, icons, NoData, useShell } from "./shell";
+import {
+  describePacks,
+  formatRounded,
+  formatTotal,
+  isLastOpened,
+  packs,
+  placeName,
+  PLACES,
+  toFoundLot,
+} from "./lots";
+import { ThawTime } from "./thaw";
+
+/** From when on we point at the date. */
+const isUrgent = (day: string) => day <= addDays(today(), 2);
+
+export function bestBefore(day: string): string {
+  if (day < today()) {
+    return `over datum sinds ${shortDay(day)}`;
+  }
+  return day === today() ? "houdbaar tot vandaag" : `houdbaar tot ${shortDay(day)}`;
+}
+
+export function Stock() {
+  const { state, sync, showToast } = useShell();
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
+  const [place, setPlace] = useState<Place | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { cookbook } = state;
+
+  const add = (name: string, purchase: Purchase, known: Product | undefined): boolean => {
+    if (!known && state.status !== "online") {
+      setProblem("Een product dat nog niet bekend is, kun je alleen met verbinding toevoegen.");
+      return false;
+    }
+    setProblem(null);
+    const save = async () => {
+      const { product, bought } = await ensureProduct(sync, name, purchase, known);
+      const where = place ?? product.last_place ?? "pantry";
+      const id = newId();
+      sync.change({
+        type: "stock_add",
+        id,
+        product_id: product.id,
+        place: where,
+        ...toFoundLot(bought, product),
+      });
+      showToast({
+        text: `${product.name} toegevoegd: ${placeName(where).toLowerCase()}.`,
+        undo: () => sync.change({ type: "stock_remove", ids: [id] }),
+      });
+    };
+    save().catch((err: { code: string }) => setProblem(requestProblem(err.code)));
+    return true;
+  };
+
+  const typed = search.trim().toLocaleLowerCase("nl");
+  const products = (cookbook?.products ?? []).filter((product) =>
+    [product.name, ...product.aliases].some((name) => name.toLocaleLowerCase("nl").includes(typed)),
+  );
+  const groups = PLACES.filter(([value]) => !place || value === place)
+    .map(([value, label]) => ({
+      place: value,
+      label,
+      rows: products.flatMap((product) => {
+        const lots = cookbook!.stock.filter(
+          (lot) => lot.product_id === product.id && lot.place === value,
+        );
+        return lots.length ? [{ product, lots }] : [];
+      }),
+    }))
+    .filter(({ rows }) => rows.length > 0);
+
+  return (
+    <>
+      <Header title="Voorraad" />
+      <main>
+        {!cookbook && <NoData />}
+        {cookbook && (
+          <>
+            {problem && (
+              <p className="notice warning" role="alert">
+                {problem}
+              </p>
+            )}
+            <div className="chips" role="group" aria-label="Plek">
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={place === null}
+                onClick={() => setPlace(null)}
+              >
+                Alles
+              </button>
+              <PlaceChips value={place} onChange={setPlace} />
+            </div>
+            {adding ? (
+              <AddPurchase
+                products={cookbook.products}
+                placeholder="Wat ligt er in huis?"
+                onAdd={add}
+              />
+            ) : (
+              <div className="bar">
+                <input
+                  type="search"
+                  className="grow"
+                  aria-label="Zoeken in de voorraad"
+                  placeholder="Zoek in de voorraad"
+                  value={search}
+                  enterKeyHint="search"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    setSearch("");
+                    setAdding(true);
+                  }}
+                >
+                  Toevoegen
+                </button>
+              </div>
+            )}
+            {adding && (
+              <button type="button" className="text" onClick={() => setAdding(false)}>
+                Klaar met toevoegen
+              </button>
+            )}
+            {groups.length === 0 && (
+              <p className="empty">
+                {cookbook.stock.length > 0
+                  ? "Hier ligt niets dat je zoekt."
+                  : "Er staat nog niets in de voorraad. Voeg toe wat er in huis is, of ruim je boodschappen op."}
+              </p>
+            )}
+            {groups.map((group) => (
+              <section key={group.place} aria-label={group.label}>
+                <h2 className="spaced">{group.label}</h2>
+                <ul>
+                  {group.rows.map(({ product, lots }) => (
+                    <StockRow key={product.id} product={product} lots={lots} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+function StockRow({ product, lots }: { product: Product; lots: Lot[] }) {
+  const { navigate } = useShell();
+  const dates = lots.flatMap((lot) => lot.best_before ?? []).sort();
+  const thawed = lots.flatMap((lot) => lot.thawed_on ?? []).sort()[0];
+  const details = [describePacks(lots), thawed && `ontdooid op ${shortDay(thawed)}`].filter(
+    Boolean,
+  );
+  return (
+    <li>
+      <button
+        type="button"
+        className="toggle link"
+        onClick={() => navigate({ page: "stock-product", id: product.id })}
+      >
+        <span className="label">
+          <span className="product">{product.name}</span>
+          {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
+          {dates[0] && (
+            <span className={isUrgent(dates[0]) ? "person urgent" : "person"}>
+              {bestBefore(dates[0])}
+            </span>
+          )}
+        </span>
+        <span className="amount">{formatTotal(lots, product)}</span>
+        <Icon path={icons.next} />
+      </button>
+    </li>
+  );
+}
+
+interface PlaceChipsProps {
+  value: Place | null;
+  onChange: (place: Place) => void;
+}
+
+export function PlaceChips({ value, onChange }: PlaceChipsProps) {
+  return PLACES.map(([place, label]) => (
+    <button
+      key={place}
+      type="button"
+      className="chip"
+      aria-pressed={place === value}
+      onClick={() => onChange(place)}
+    >
+      {label}
+    </button>
+  ));
+}
+
+const REORDER_TEXT = {
+  never: "Komt alleen op de boodschappenlijst als een recept het nodig heeft.",
+  opened: "Komt op de boodschappenlijst zodra de laatste verpakking opengaat.",
+  minimum: "Komt op de boodschappenlijst onder het minimum.",
+  empty: "Komt op de boodschappenlijst als het op is.",
+};
+
+export function StockProduct({ id }: { id: string }) {
+  const { state } = useShell();
+  const product = state.cookbook?.products.find((row) => row.id === id);
+  return product ? (
+    <ProductStock product={product} cookbook={state.cookbook!} />
+  ) : (
+    <>
+      <Header title="Voorraad" withBack />
+      <main>
+        {state.cookbook ? <p className="empty">Dit product is verwijderd.</p> : <NoData />}
+      </main>
+    </>
+  );
+}
+
+function ProductStock({ product, cookbook }: { product: Product; cookbook: CookbookRows }) {
+  const { sync, navigate } = useShell();
+  const [adding, setAdding] = useState(false);
+  const lots = cookbook.stock.filter((lot) => lot.product_id === product.id);
+  const minimum = product.reorder === "minimum" && product.minimum;
+  return (
+    <>
+      <Header title={product.name} withBack>
+        <button
+          type="button"
+          className="icon"
+          aria-label="Product instellen"
+          onClick={() => navigate({ page: "edit-product", id: product.id })}
+        >
+          <Icon path={icons.edit} />
+        </button>
+      </Header>
+      <main>
+        {lots.length === 0 && <p className="empty">Dit is op.</p>}
+        {lots.length > 1 && <p className="hint">Samen {formatTotal(lots, product)} in huis.</p>}
+        {isLastOpened(lots) && <p className="hint">De laatste verpakking is aangebroken.</p>}
+        {product.thaw_hours === null && lots.some((lot) => lot.place === "freezer") && (
+          <ThawTime product={product} />
+        )}
+        {lots.map((lot) => (
+          <LotCard key={lot.id} lot={lot} product={product} />
+        ))}
+        {adding ? (
+          <ul className="spaced">
+            <EditPurchase
+              products={cookbook.products}
+              name={product.name}
+              fixedName
+              onSave={(_, purchase) => {
+                sync.change({
+                  type: "stock_add",
+                  id: newId(),
+                  product_id: product.id,
+                  place: product.last_place ?? "pantry",
+                  ...toFoundLot(purchase, product),
+                });
+                setAdding(false);
+              }}
+              onCancel={() => setAdding(false)}
+            />
+          </ul>
+        ) : (
+          <button type="button" className="secondary spaced" onClick={() => setAdding(true)}>
+            Er is meer in huis
+          </button>
+        )}
+        <p className="hint spaced">
+          {minimum
+            ? `Komt op de boodschappenlijst onder ${formatSize(minimum, product.unit)}.`
+            : REORDER_TEXT[product.reorder]}
+        </p>
+        <button
+          type="button"
+          className="text"
+          onClick={() => navigate({ page: "edit-product", id: product.id })}
+        >
+          Dit wijzigen
+        </button>
+      </main>
+    </>
+  );
+}
+
+const LEVELS: [string, number][] = [
+  ["Vol", 1],
+  ["¾", 3 / 4],
+  ["½", 1 / 2],
+  ["¼", 1 / 4],
+  ["Op", 0],
+];
+
+/** Everything that can be changed about one lot. All of it also works offline. */
+function LotCard({ lot, product }: { lot: Lot; product: Product }) {
+  const { sync, showToast } = useShell();
+  const counted = packs(lot);
+  const { size, amount } = lot;
+
+  const setAmount = (wanted: number, opened?: boolean) => {
+    if (amount === null || (wanted === amount && (opened ?? lot.opened) === lot.opened)) {
+      return;
+    }
+    const delta = wanted - amount;
+    sync.change({ type: "stock_change", id: lot.id, amount: delta, opened });
+    if (wanted <= 0) {
+      showToast({
+        text: `${product.name} is op.`,
+        undo: () => sync.change({ type: "stock_change", id: lot.id, amount, opened: lot.opened }),
+      });
+    }
+  };
+
+  const closedAmount = counted && size !== null ? counted.closed * size : 0;
+  // Without an open pack, choosing a level opens one.
+  const base = lot.opened || size === null ? closedAmount : closedAmount - size;
+
+  const title =
+    size === null || !counted
+      ? amount === null
+        ? "In huis"
+        : formatSize(amount, product.unit)
+      : [
+          counted.closed > 0 && `${counted.closed} × ${formatSize(size, product.unit)} dicht`,
+          lot.opened && `1 open, nog ± ${formatRounded(counted.rest, product.unit)}`,
+        ]
+          .filter(Boolean)
+          .join(" + ");
+
+  return (
+    <section className="lot" aria-label={title}>
+      <div className="section-head">
+        <h2>{title}</h2>
+        {amount !== null && (size !== null || product.unit === "stuks") && (
+          <div className="stepper">
+            <button
+              type="button"
+              className="icon"
+              aria-label="Eén minder"
+              onClick={() => setAmount(Math.max(0, amount - (size ?? 1)))}
+            >
+              <Icon path={icons.remove} />
+            </button>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Eén meer"
+              onClick={() => setAmount(amount + (size ?? 1))}
+            >
+              <Icon path={icons.add} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {size !== null && counted && (
+        <>
+          <p className="hint">{lot.opened ? "Nog over in de open verpakking" : "Aangebroken?"}</p>
+          <div className="chips levels" role="group" aria-label="Open verpakking">
+            {LEVELS.map(([label, level]) => (
+              <button
+                key={label}
+                type="button"
+                className="chip"
+                aria-pressed={lot.opened && Math.abs(counted.rest / size - level) < 0.01}
+                onClick={() => setAmount(base + level * size, level > 0)}
+              >
+                {label}
+              </button>
+            ))}
+            {lot.opened && (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => setAmount(closedAmount + size, false)}
+              >
+                Toch dicht
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {amount !== null && product.unit !== "stuks" && (
+        <ExactAmount key={amount} amount={amount} product={product} onChange={setAmount} />
+      )}
+
+      <div className="chips" role="group" aria-label="Plek">
+        <PlaceChips
+          value={lot.place}
+          onChange={(place) => sync.change({ type: "stock_edit", id: lot.id, place })}
+        />
+      </div>
+      {lot.place === "freezer" && size !== null && amount !== null && amount > size && (
+        <button
+          type="button"
+          className="text"
+          onClick={() =>
+            sync.change({
+              type: "stock_move",
+              id: lot.id,
+              new_id: newId(),
+              amount: size,
+              place: "fridge",
+              best_before: null,
+            })
+          }
+        >
+          Eén verpakking naar de koelkast
+        </button>
+      )}
+      {lot.thawed_on && <p className="hint">Ontdooid op {shortDay(lot.thawed_on)}</p>}
+
+      <Field label="Houdbaar tot">
+        {(field) => (
+          <input
+            id={field}
+            type="date"
+            className={lot.best_before && isUrgent(lot.best_before) ? "urgent" : undefined}
+            value={lot.best_before ?? ""}
+            onChange={(event) =>
+              sync.change({
+                type: "stock_edit",
+                id: lot.id,
+                best_before: event.target.value || null,
+              })
+            }
+          />
+        )}
+      </Field>
+      <div className="actions">
+        <button
+          type="button"
+          className="text danger"
+          onClick={() => {
+            sync.change({ type: "stock_remove", ids: [lot.id] });
+            showToast({
+              text: `${product.name} uit de voorraad gehaald.`,
+              undo: () => sync.change({ type: "stock_restore", ids: [lot.id] }),
+            });
+          }}
+        >
+          {amount === null ? "Dit is op" : "Uit de voorraad halen"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+interface ExactAmountProps {
+  amount: number;
+  product: Product;
+  onChange: (amount: number) => void;
+}
+
+function ExactAmount({ amount, product, onChange }: ExactAmountProps) {
+  const shown = formatSize(amount, product.unit);
+  const [text, setText] = useState(shown);
+  const typed = parseSize(text, product.unit);
+  const save = () => {
+    if (typed === null) {
+      setText(shown);
+    } else if (text !== shown) {
+      onChange(typed);
+    }
+  };
+  return (
+    <Field label="Hoeveel is er in totaal nog?">
+      {(field) => (
+        <input
+          id={field}
+          value={text}
+          maxLength={20}
+          autoComplete="off"
+          enterKeyHint="done"
+          onChange={(event) => setText(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+        />
+      )}
+    </Field>
+  );
+}

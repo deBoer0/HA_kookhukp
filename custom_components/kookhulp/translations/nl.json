@@ -6,5 +6,21 @@
         "description": "Kookhulp toevoegen? De app verschijnt daarna in het zijmenu van alle gebruikers."
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kookhulp",
+        "description": "Kies geen telefoon om elke telefoon met de Home Assistant-app een melding te sturen.",
+        "data": {
+          "phones": "Telefoons voor ontdooimeldingen",
+          "remind_at": "Eerste melding",
+          "remind_again_at": "Tweede melding, als niemand bevestigt",
+          "dinner": "Avondeten",
+          "lunch": "Lunch",
+          "breakfast": "Ontbijt"
+        }
+      }
+    }
   }
 }

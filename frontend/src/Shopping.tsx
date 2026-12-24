@@ -5,7 +5,7 @@ import { AddPurchase, EditPurchase, findItem, pick } from "./purchase";
 import { Header, Icon, icons, useShell } from "./shell";
 
 export function Shopping() {
-  const { state, sync, showToast } = useShell();
+  const { state, sync, showToast, navigate } = useShell();
   const [editing, setEditing] = useState<string | null>(null);
 
   const products = state.cookbook?.products ?? [];
@@ -95,14 +95,7 @@ export function Shopping() {
               <button
                 type="button"
                 className="text"
-                onClick={() =>
-                  remove(
-                    checked,
-                    checked.length === 1
-                      ? "1 product opgeruimd."
-                      : `${checked.length} producten opgeruimd.`,
-                  )
-                }
+                onClick={() => navigate({ page: "put-away" })}
               >
                 Opruimen
               </button>

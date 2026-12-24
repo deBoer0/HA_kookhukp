@@ -81,6 +81,8 @@ async def test_change_reaches_other_phone(
         "recipes": [],
         "meals": [],
         "weekly": [],
+        "stock": [],
+        "settings": [],
     }
     assert event["items"][0]["name"] == "Melk"
 
@@ -96,6 +98,7 @@ async def test_reload_keeps_subscription_and_data(
     client = await hass_ws_client(hass)
     await subscribe(client)
     assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await client.receive_json())["event"]["settings"][0]["remind_at"] == "20:00"
     other = await hass_ws_client(hass)
     await other.send_json_auto_id({"type": "kookhulp/shopping/apply", "ops": [ADD]})
     assert (await other.receive_json())["success"]

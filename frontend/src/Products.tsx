@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type BaseUnit, baseUnitFor, formatSize, parseSize, unitName } from "./amounts";
+import { type BaseUnit, baseUnitFor, formatExact, formatSize, parseSize, unitName } from "./amounts";
 import { Field, Names, SaveButton, suggest } from "./fields";
 import {
   type CookbookRequest,
@@ -120,6 +120,10 @@ interface Form {
   aliases: string[];
   /** Names; the products are looked up when saving. */
   substitutes: string[];
+  counted: boolean;
+  reorder: Product["reorder"];
+  minimum: string;
+  thaw: string;
 }
 
 function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string {
@@ -145,6 +149,14 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
     }
     units.push({ name: unit.name.trim() && unitName(unit.name), amount });
   }
+  const minimum = form.minimum.trim() ? parseSize(form.minimum, form.unit) : null;
+  if (form.reorder === "minimum" && form.counted && minimum === null) {
+    return "Vul in hoeveel er minstens in huis moet zijn.";
+  }
+  const thaw = form.thaw.trim() ? Number(form.thaw.replace(",", ".")) : null;
+  if (thaw !== null && !(thaw >= 0 && thaw <= 240)) {
+    return "Vul de ontdooitijd in als een aantal uren, zoals 24.";
+  }
   const newProducts: NewProduct[] = [];
   const substitutes = form.substitutes.map((name) => {
     const known = findProduct(others, name);
@@ -159,7 +171,18 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
     type: "kookhulp/product/save",
     key: form.id,
     base_rev: form.base_rev,
-    product: { name: form.name.trim(), unit: form.unit, units, aliases: form.aliases, substitutes },
+    product: {
+      name: form.name.trim(),
+      unit: form.unit,
+      units,
+      aliases: form.aliases,
+      substitutes,
+      counted: form.counted,
+      // Of what is not counted we only know that it is gone.
+      reorder: form.counted || form.reorder === "never" ? form.reorder : "empty",
+      minimum,
+      thaw_hours: thaw,
+    },
     new_products: newProducts,
   };
 }
@@ -180,6 +203,10 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
     substitutes: (product?.substitutes ?? []).flatMap(
       (id) => cookbook.products.find((other) => other.id === id)?.name ?? [],
     ),
+    counted: product?.counted ?? true,
+    reorder: product?.reorder ?? "never",
+    minimum: product?.minimum ? formatSize(product.minimum, product.unit) : "",
+    thaw: product?.thaw_hours == null ? "" : formatExact(product.thaw_hours),
   }));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -206,7 +233,9 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
           : code === "name_taken"
             ? "Een van deze namen hoort al bij een ander product."
             : code === "in_use"
-              ? "Dit product zit nog in een recept en kan daarom niet weg."
+              ? "Dit product zit nog in een recept of in de voorraad en kan daarom niet weg."
+              : code === "unit_in_use"
+                ? "Er is nog voorraad van dit product, dus “Tellen in” kan nu niet anders."
               : requestProblem(code),
       );
       setBusy(false);
@@ -370,6 +399,63 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
         >
           Maat toevoegen
         </button>
+
+        <h3>Voorraad</h3>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={form.counted}
+            onChange={(event) => change({ counted: event.target.checked })}
+          />
+          Bijhouden hoeveel er is
+        </label>
+        {!form.counted && (
+          <p className="hint">Je ziet dan alleen of het in huis is, handig voor zout en kruiden.</p>
+        )}
+        <Field label="Vanzelf op de boodschappenlijst">
+          {(id) => (
+            <select
+              id={id}
+              value={form.counted || form.reorder === "never" ? form.reorder : "empty"}
+              onChange={(event) => change({ reorder: event.target.value as Form["reorder"] })}
+            >
+              <option value="never">Nee, alleen voor een recept</option>
+              {form.counted && <option value="opened">Als de laatste verpakking opengaat</option>}
+              {form.counted && <option value="minimum">Onder een minimum</option>}
+              <option value="empty">Als het op is</option>
+            </select>
+          )}
+        </Field>
+        {form.counted && form.reorder === "minimum" && (
+          <Field label="Minstens in huis">
+            {(id) => (
+              <input
+                id={id}
+                placeholder={{ g: "500 g", ml: "1 l", stuks: "4" }[form.unit]}
+                value={form.minimum}
+                maxLength={20}
+                autoComplete="off"
+                onChange={(event) => change({ minimum: event.target.value })}
+              />
+            )}
+          </Field>
+        )}
+        <Field
+          label="Uren ontdooien in de koelkast"
+          hint="Alleen voor wat je invriest. Vul 0 in als het bevroren de pan in mag."
+        >
+          {(id) => (
+            <input
+              id={id}
+              inputMode="decimal"
+              placeholder="Bijvoorbeeld 24"
+              value={form.thaw}
+              maxLength={5}
+              autoComplete="off"
+              onChange={(event) => change({ thaw: event.target.value })}
+            />
+          )}
+        </Field>
 
         {usedIn.length > 0 && (
           <p className="hint spaced">Zit in: {usedIn.map((recipe) => recipe.name).join(", ")}</p>

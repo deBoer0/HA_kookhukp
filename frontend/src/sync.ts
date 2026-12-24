@@ -2,18 +2,18 @@ import { type Connection, ERR_INVALID_AUTH } from "home-assistant-js-websocket";
 import {
   applyOps,
   byId,
+  byMoment,
   byName,
   type Change,
   type CookbookRequest,
   type CookbookRows,
   type Item,
   type Items,
-  type Meal,
   mergeRows,
   newId,
   type Op,
-  type Slot,
 } from "./model";
+import { applyStockOps } from "./lots";
 import type { Storage } from "./storage";
 
 export type Status = "connecting" | "online" | "offline" | "login";
@@ -64,19 +64,22 @@ type RowMaps = {
 
 /** A phone can still have saved less kinds than there are now. */
 const toMaps = (rows: Partial<CookbookRows>): RowMaps => ({
-  products: byId(rows.products ?? []),
+  products: byId(
+    (rows.products ?? []).map((product) => ({
+      // A phone can also have saved products from before there was a stock.
+      ...{ counted: true, reorder: "never", minimum: null, thaw_hours: null, last_place: null },
+      ...product,
+    })),
+  ),
   recipes: byId(rows.recipes ?? []),
-  meals: byId(rows.meals ?? []),
+  meals: byId((rows.meals ?? []).map((meal) => ({ ...{ cooked: false }, ...meal }))),
   weekly: byId(rows.weekly ?? []),
+  stock: byId(rows.stock ?? []),
+  settings: byId(rows.settings ?? []),
 });
 
 const existing = <T extends { removed: boolean }>(rows: ReadonlyMap<string, T>): T[] =>
   [...rows.values()].filter((row) => !row.removed);
-
-const SLOTS: Slot[] = ["breakfast", "lunch", "dinner"];
-
-const byMoment = (a: Meal, b: Meal) =>
-  a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot);
 
 /**
  * Keeps the list on this phone equal to the one on the server.
@@ -194,14 +197,17 @@ export class Sync {
     this.update();
   }
 
-  private mergeCookbook(changed: CookbookRows): void {
-    const { products, recipes, meals, weekly } = changed;
-    if (products.length || recipes.length || meals.length || weekly.length) {
+  private mergeCookbook(changed: Partial<CookbookRows>): void {
+    const { products = [], recipes = [], meals = [], weekly = [] } = changed;
+    const { stock = [], settings = [] } = changed;
+    if ([products, recipes, meals, weekly, stock, settings].some((rows) => rows.length)) {
       this.rows = {
         products: mergeRows(this.rows.products, products),
         recipes: mergeRows(this.rows.recipes, recipes),
         meals: mergeRows(this.rows.meals, meals),
         weekly: mergeRows(this.rows.weekly, weekly),
+        stock: mergeRows(this.rows.stock, stock),
+        settings: mergeRows(this.rows.settings, settings),
       };
       this.saveCookbook();
     }
@@ -218,6 +224,21 @@ export class Sync {
       recipes: existing(this.rows.recipes).sort(byName),
       meals: existing(this.rows.meals).sort(byMoment),
       weekly: existing(this.rows.weekly),
+      stock: existing(this.rows.stock),
+      settings: existing(this.rows.settings),
+    };
+  }
+
+  /** The cookbook with the changes that the server has not confirmed yet. */
+  private currentCookbook(): CookbookRows | null {
+    if (!this.cookbook || this.outbox.length === 0) {
+      return this.cookbook;
+    }
+    const { stock, meals } = applyStockOps(this.rows.stock, this.rows.meals, this.outbox);
+    return {
+      ...this.cookbook,
+      stock: existing(stock),
+      meals: existing(meals).sort(byMoment),
     };
   }
 
@@ -312,14 +333,18 @@ export class Sync {
         const batch = this.outbox.slice(0, BATCH_SIZE);
         const result = await this.withTimeout(
           this.connection.sendMessagePromise<
-            Pick<CookbookRows, "products"> & { items: Item[]; rejected: string[] }
+            Pick<CookbookRows, "products" | "stock" | "meals"> & {
+              items: Item[];
+              rejected: string[];
+            }
           >({
             type: "kookhulp/shopping/apply",
             ops: batch,
           }),
         );
         this.server = mergeRows(this.server, result.items);
-        this.mergeCookbook({ products: result.products, recipes: [], meals: [], weekly: [] });
+        const { products, stock, meals } = result;
+        this.mergeCookbook({ products, stock, meals });
         const sent = new Set(batch.map((op) => op.op_id));
         this.outbox = this.outbox.filter((op) => !sent.has(op.op_id));
         if (result.rejected.length) {
@@ -436,7 +461,7 @@ export class Sync {
       items: [...applyOps(this.server, this.outbox).values()]
         .filter((item) => !item.removed)
         .sort((a, b) => a.added_at - b.added_at),
-      cookbook: this.cookbook,
+      cookbook: this.currentCookbook(),
       users: this.users,
       pending: this.outbox.length,
       lastSync: this.lastSync,

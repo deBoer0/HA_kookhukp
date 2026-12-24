@@ -1,0 +1,208 @@
+/** What the changes of the stock do. The server does the same in stock.py. */
+
+import { type BaseUnit, formatSize, type Purchase } from "./amounts";
+import { today } from "./dates";
+import type { Lot, Meal, Op, Place, Product } from "./model";
+import { usualSize } from "./needs";
+
+export const PLACES: [Place, string][] = [
+  ["pantry", "Kast"],
+  ["fridge", "Koelkast"],
+  ["freezer", "Vriezer"],
+];
+export const placeName = (place: Place) => PLACES.find(([value]) => value === place)![1];
+
+/** Round up, but not for the tiny differences that calculating leaves behind. */
+const packsOf = (amount: number, size: number) => Math.ceil(amount / size - 1e-6);
+
+const isPartial = (amount: number | null, size: number | null) =>
+  amount !== null && size !== null && Math.abs(amount / size - Math.round(amount / size)) > 1e-6;
+
+/** The packs of a lot, or null if it is not in packs. */
+export function packs({ size, amount, opened }: Lot): { closed: number; rest: number } | null {
+  if (size === null || amount === null) {
+    return null;
+  }
+  const closed = packsOf(amount, size) - (opened ? 1 : 0);
+  return { closed, rest: opened ? amount - closed * size : 0 };
+}
+
+function isOpen({ size, amount, opened }: Lot, left: number, delta: number): boolean {
+  if (size === null || amount === null) {
+    return opened;
+  }
+  if (delta < 0) {
+    return packsOf(left, size) === packsOf(amount, size) || isPartial(left, size);
+  }
+  return isPartial(left, size) || (opened && !isPartial(delta, size));
+}
+
+function change(lot: Lot, delta: number, opened?: boolean): Lot {
+  if (lot.amount === null) {
+    return lot;
+  }
+  const left = Math.max(0, Math.round((lot.amount + delta) * 1000) / 1000);
+  return {
+    ...lot,
+    amount: left,
+    opened: (opened ?? isOpen(lot, left, delta)) || isPartial(left, lot.size),
+    removed: left === 0,
+  };
+}
+
+function move(lot: Lot, place: Place): Lot {
+  if (lot.place === place) {
+    return lot;
+  }
+  const thawed_on = lot.place === "freezer" ? today() : place === "freezer" ? null : lot.thawed_on;
+  return { ...lot, place, thawed_on };
+}
+
+/** Show changes that the server has not confirmed yet. */
+export function applyStockOps(
+  stock: ReadonlyMap<string, Lot>,
+  meals: ReadonlyMap<string, Meal>,
+  ops: Op[],
+): { stock: ReadonlyMap<string, Lot>; meals: ReadonlyMap<string, Meal> } {
+  const lots = new Map(stock);
+  const planned = new Map(meals);
+  const update = (id: string, change: (lot: Lot) => Lot) => {
+    const lot = lots.get(id);
+    if (lot) {
+      lots.set(id, change(lot));
+    }
+  };
+  for (const op of ops) {
+    switch (op.type) {
+      case "stock_add":
+        if (!lots.has(op.id)) {
+          const { id, product_id, size, amount, place } = op;
+          lots.set(id, {
+            id,
+            product_id,
+            size,
+            amount,
+            place,
+            opened: op.opened || isPartial(amount, size),
+            best_before: op.best_before ?? null,
+            thawed_on: null,
+            added_at: Date.now() / 1000,
+            removed: false,
+            rev: 0,
+          });
+        }
+        break;
+      case "stock_change":
+        update(op.id, (lot) => change(lot, op.amount, op.opened));
+        break;
+      case "stock_edit":
+        update(op.id, (lot) => ({
+          ...move(lot, op.place ?? lot.place),
+          ...(op.best_before !== undefined && { best_before: op.best_before }),
+        }));
+        break;
+      case "stock_move": {
+        const lot = lots.get(op.id);
+        if (!lot || lots.has(op.new_id)) {
+          break;
+        }
+        const moved = { ...move(lot, op.place), best_before: op.best_before };
+        if (op.amount === null || lot.amount === null || op.amount >= lot.amount) {
+          lots.set(op.id, moved);
+        } else {
+          lots.set(op.id, change(lot, -op.amount));
+          lots.set(op.new_id, {
+            ...moved,
+            id: op.new_id,
+            amount: op.amount,
+            opened: isPartial(op.amount, lot.size),
+            rev: 0,
+          });
+        }
+        break;
+      }
+      case "stock_remove":
+      case "stock_restore":
+        op.ids.forEach((id) =>
+          update(id, (lot) => ({ ...lot, removed: op.type === "stock_remove" })),
+        );
+        break;
+      case "cook": {
+        const meal = planned.get(op.id);
+        if (meal && meal.cooked !== op.cooked) {
+          planned.set(op.id, { ...meal, cooked: op.cooked });
+          for (const { id, amount } of op.takes) {
+            update(id, (lot) =>
+              amount === null
+                ? { ...lot, removed: op.cooked }
+                : change(lot, op.cooked ? -amount : amount),
+            );
+          }
+        }
+        break;
+      }
+    }
+  }
+  return { stock: lots, meals: planned };
+}
+
+/** What we put away when this was bought. */
+export function toLot(
+  { count, size }: Purchase,
+  { unit, counted }: Pick<Product, "unit" | "counted">,
+): Pick<Lot, "size" | "amount"> {
+  if (!counted || count === null || (size === null && unit !== "stuks")) {
+    return { size: null, amount: null };
+  }
+  return { size, amount: count * (size ?? 1) };
+}
+
+/**
+ * What someone finds in the cupboard. Less than a pack that is not a size that
+ * we know, such as 250 g of rice that comes in packs of 1 kg, is an open pack.
+ */
+export function toFoundLot(
+  found: Purchase,
+  product: Product,
+): Pick<Lot, "size" | "amount"> & { opened?: boolean } {
+  const lot = toLot(found, product);
+  const usual = usualSize(product);
+  const known = product.units.some((unit) => unit.amount === lot.size);
+  return found.count === 1 && lot.size !== null && !known && usual !== null && lot.size < usual
+    ? { size: usual, amount: lot.size, opened: true }
+    : lot;
+}
+
+/** How much there is of one product, or null if that is not known. */
+export const totalOf = (lots: Lot[]): number | null =>
+  lots.reduce<number | null>(
+    (sum, { amount }) => (sum === null || amount === null ? null : sum + amount),
+    0,
+  );
+
+/** Nobody measures half a gram. */
+export const formatRounded = (amount: number, unit: BaseUnit) =>
+  formatSize(unit === "stuks" ? Math.round(amount * 10) / 10 : Math.round(amount) || amount, unit);
+
+/** An open pack is an estimate, because some of it also goes without a recipe. */
+export function formatTotal(lots: Lot[], product: Product): string {
+  const total = totalOf(lots);
+  const about = lots.some((lot) => lot.opened) ? "± " : "";
+  return total === null ? "in huis" : about + formatRounded(total, product.unit);
+}
+
+/** Such as 2 dicht, 1 open. */
+export function describePacks(lots: Lot[]): string {
+  let closed = 0;
+  let open = 0;
+  for (const lot of lots) {
+    const counted = packs(lot);
+    closed += counted?.closed ?? 0;
+    open += counted && lot.opened ? 1 : 0;
+  }
+  return [closed > 0 && `${closed} dicht`, open > 0 && `${open} open`].filter(Boolean).join(", ");
+}
+
+/** Whether there is only an open pack left. */
+export const isLastOpened = (lots: Lot[]) =>
+  lots.length > 0 && lots.every((lot) => packs(lot)?.closed === 0 && lot.opened);

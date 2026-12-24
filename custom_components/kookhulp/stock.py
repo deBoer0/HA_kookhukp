@@ -1,0 +1,428 @@
+"""What is in the house.
+
+A lot is what was put away together: a number of packs of one size, or a loose
+amount. How many packs are closed follows from what is left: 900 g in packs of
+500 g is one closed pack and one open one. Like the rest of the database,
+everything here blocks and runs in the executor.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+import math
+import sqlite3
+import time
+from typing import TYPE_CHECKING, Any
+
+import voluptuous as vol
+
+from .validation import AMOUNT, DAY, ID, IDS
+
+if TYPE_CHECKING:
+    from .database import Database
+
+PLACES = ["pantry", "fridge", "freezer"]
+
+SCHEMA = """
+ALTER TABLE product ADD COLUMN counted INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE product ADD COLUMN reorder TEXT NOT NULL DEFAULT 'never';
+ALTER TABLE product ADD COLUMN minimum REAL;
+ALTER TABLE product ADD COLUMN thaw_hours REAL;
+ALTER TABLE product ADD COLUMN last_place TEXT;
+ALTER TABLE meal ADD COLUMN cooked_at REAL;
+CREATE TABLE stock_lot (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES product (id),
+    size REAL,
+    amount REAL,
+    opened INTEGER NOT NULL,
+    place TEXT NOT NULL,
+    best_before TEXT,
+    thawed_on TEXT,
+    added_at REAL NOT NULL,
+    removed_at REAL,
+    rev INTEGER NOT NULL
+);
+CREATE INDEX stock_lot_product ON stock_lot (product_id);
+CREATE TABLE stock_change (
+    lot_id TEXT NOT NULL REFERENCES stock_lot (id),
+    amount REAL,
+    reason TEXT NOT NULL,
+    changed_by TEXT,
+    changed_at REAL NOT NULL
+);
+"""
+
+_DAY = vol.Any(None, DAY)
+_DELTA = vol.All(vol.Any(int, float), vol.Range(min=-1e6, max=1e6))
+
+# Like the changes of the shopping list, these say what the user did, so they
+# can wait on a phone without a connection.
+OPS: dict[str, dict[Any, Any]] = {
+    "stock_add": {
+        vol.Required("id"): ID,
+        vol.Required("product_id"): ID,
+        vol.Required("size"): vol.Any(None, AMOUNT),
+        # Unknown, or not worth counting: there is some.
+        vol.Required("amount"): vol.Any(None, AMOUNT),
+        vol.Required("place"): vol.In(PLACES),
+        vol.Optional("best_before", default=None): _DAY,
+        vol.Optional("opened", default=False): bool,
+        # The item of the shopping list that is put away.
+        vol.Optional("item_id", default=None): vol.Any(None, ID),
+    },
+    # The amount is what is added or, below zero, what is taken.
+    "stock_change": {
+        vol.Required("id"): ID,
+        vol.Required("amount"): _DELTA,
+        vol.Optional("opened"): bool,
+    },
+    "stock_edit": {
+        vol.Required("id"): ID,
+        vol.Optional("place"): vol.In(PLACES),
+        vol.Optional("best_before"): _DAY,
+    },
+    # Without an amount, or with all there is, the lot itself moves.
+    "stock_move": {
+        vol.Required("id"): ID,
+        vol.Required("new_id"): ID,
+        vol.Required("amount"): vol.Any(None, AMOUNT),
+        vol.Required("place"): vol.In(PLACES),
+        vol.Optional("best_before", default=None): _DAY,
+    },
+    "stock_remove": {vol.Required("ids"): IDS},
+    "stock_restore": {vol.Required("ids"): IDS},
+    "cook": {
+        # The meal.
+        vol.Required("id"): ID,
+        vol.Required("cooked"): bool,
+        # Without an amount the whole lot is used up.
+        vol.Required("takes"): vol.All(
+            [{vol.Required("id"): ID, vol.Required("amount"): vol.Any(None, AMOUNT)}],
+            vol.Length(max=500),
+        ),
+    },
+}
+
+
+class Stock:
+    """The lots in the database."""
+
+    def __init__(self, database: Database) -> None:
+        """Initialize."""
+        self._db = database
+
+    def read(self) -> list[dict[str, Any]]:
+        """Return everything that is in the house."""
+        rows = self._db.conn.execute(
+            "SELECT * FROM stock_lot WHERE removed_at IS NULL ORDER BY added_at, rowid"
+        )
+        return [_lot(row) for row in rows]
+
+    def lots(self, ids: Any) -> list[dict[str, Any]]:
+        """Return those of these lots that exist, also if they are used up."""
+        return [lot for lot in map(self.lot, ids) if lot is not None]
+
+    def lot(self, lot_id: str) -> dict[str, Any] | None:
+        """Return one lot."""
+        row = self._db.conn.execute(
+            "SELECT * FROM stock_lot WHERE id = ?", (lot_id,)
+        ).fetchone()
+        return None if row is None else _lot(row)
+
+    def apply(self, op: dict[str, Any], user_id: str | None) -> list[str]:
+        """Apply a change and return the ids of everything that changed.
+
+        This runs inside the transaction for the changes of a phone.
+        """
+        product_ids = self._products_of(op)
+        low_before = {key for key in product_ids if self._is_low(key)}
+        ids = self._apply(op, user_id)
+        for key in product_ids:
+            # Filling in an open pack for the first time counts as well.
+            first = op["type"] == "stock_add" and op["item_id"] is None
+            if (first or key not in low_before) and self._is_low(key):
+                ids += self._put_on_list(key, user_id)
+        return ids
+
+    def _products_of(self, op: dict[str, Any]) -> list[str]:
+        if op["type"] == "stock_add":
+            return [op["product_id"]]
+        lot_ids = op.get("ids") or [take["id"] for take in op.get("takes", [])]
+        lots = self.lots(lot_ids or [op["id"]])
+        return list(dict.fromkeys(lot["product_id"] for lot in lots))
+
+    def _apply(self, op: dict[str, Any], user_id: str | None) -> list[str]:
+        if op["type"] == "stock_add":
+            return self._add(op, user_id)
+        if op["type"] == "cook":
+            return self._cook(op, user_id)
+        if op["type"] in ("stock_remove", "stock_restore"):
+            for key in op["ids"]:
+                self._set_removed(
+                    key, op["type"] == "stock_remove", op["type"], user_id
+                )
+            return list(op["ids"])
+        lot = self.lot(op["id"])
+        if lot is None:
+            return []
+        if op["type"] == "stock_change":
+            self._change(lot, op["amount"], "stock_change", user_id, op.get("opened"))
+        elif op["type"] == "stock_edit":
+            values = {key: op[key] for key in ("place", "best_before") if key in op}
+            if "place" in values:
+                values |= _moved(lot, values["place"])
+            self._update(lot["id"], values)
+        else:
+            return self._move(lot, op, user_id)
+        return [lot["id"]]
+
+    def _add(self, op: dict[str, Any], user_id: str | None) -> list[str]:
+        exists = self._db.conn.execute(
+            "SELECT 1 FROM product WHERE id = ?", (op["product_id"],)
+        ).fetchone()
+        if exists is None:
+            return []
+        if op["item_id"] is not None:
+            # Two phones can put away the same groceries.
+            cursor = self._db.conn.execute(
+                "UPDATE shopping_item SET removed_at = ?, rev = ? "
+                "WHERE id = ? AND removed_at IS NULL",
+                (time.time(), self._db.next_rev(), op["item_id"]),
+            )
+            if cursor.rowcount == 0:
+                return [op["item_id"]]
+        self._insert({**op, "thawed_on": None})
+        self._log(op["id"], op["amount"], "stock_add", user_id)
+        self._db.conn.execute(
+            "UPDATE product SET last_place = ?, rev = ? "
+            "WHERE id = ? AND last_place IS NOT ?",
+            (op["place"], self._db.next_rev(), op["product_id"], op["place"]),
+        )
+        if op["size"] is not None:
+            self._db.cookbook.remember_size(op["product_id"], op["size"])
+        return [op["id"], *([op["item_id"]] if op["item_id"] else [])]
+
+    def _insert(self, lot: dict[str, Any]) -> None:
+        self._db.conn.execute(
+            "INSERT INTO stock_lot (id, product_id, size, amount, opened, place, "
+            "best_before, thawed_on, added_at, rev) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (
+                lot["id"],
+                lot["product_id"],
+                lot["size"],
+                lot["amount"],
+                lot["opened"] or _is_partial(lot["amount"], lot["size"]),
+                lot["place"],
+                lot["best_before"],
+                lot["thawed_on"],
+                time.time(),
+                self._db.next_rev(),
+            ),
+        )
+
+    def _change(
+        self,
+        lot: dict[str, Any],
+        delta: float,
+        reason: str,
+        user_id: str | None,
+        opened: bool | None = None,
+    ) -> None:
+        if lot["amount"] is None:
+            return
+        left = max(0.0, round(lot["amount"] + delta, 3))
+        if opened is None:
+            opened = _is_open(lot, left, delta)
+        self._update(
+            lot["id"],
+            {
+                "amount": left,
+                "opened": opened or _is_partial(left, lot["size"]),
+                "removed_at": None if left > 0 else time.time(),
+            },
+        )
+        self._log(lot["id"], delta, reason, user_id)
+
+    def _move(
+        self, lot: dict[str, Any], op: dict[str, Any], user_id: str | None
+    ) -> list[str]:
+        values = {
+            "place": op["place"],
+            "best_before": op["best_before"],
+            **_moved(lot, op["place"]),
+        }
+        amount = op["amount"]
+        if amount is None or lot["amount"] is None or amount >= lot["amount"]:
+            self._update(lot["id"], values)
+            return [lot["id"]]
+        self._change(lot, -amount, "stock_move", user_id)
+        part = {**lot, **values, "id": op["new_id"], "amount": amount, "opened": False}
+        self._insert(part)
+        self._log(op["new_id"], amount, "stock_move", user_id)
+        return [lot["id"], op["new_id"]]
+
+    def _cook(self, op: dict[str, Any], user_id: str | None) -> list[str]:
+        """Take the ingredients of a meal, but only once."""
+        cursor = self._db.conn.execute(
+            "UPDATE meal SET cooked_at = ?, rev = ? "
+            "WHERE id = ? AND (cooked_at IS NULL) = ?",
+            (
+                time.time() if op["cooked"] else None,
+                self._db.next_rev(),
+                op["id"],
+                op["cooked"],
+            ),
+        )
+        if cursor.rowcount:
+            for take in op["takes"]:
+                lot = self.lot(take["id"])
+                if lot is None:
+                    continue
+                if take["amount"] is None:
+                    self._set_removed(lot["id"], op["cooked"], "cook", user_id)
+                else:
+                    delta = -take["amount"] if op["cooked"] else take["amount"]
+                    self._change(lot, delta, "cook", user_id)
+        return [op["id"], *(take["id"] for take in op["takes"])]
+
+    def _set_removed(
+        self, lot_id: str, removed: bool, reason: str, user_id: str | None
+    ) -> None:
+        lot = self.lot(lot_id)
+        # What was used up to the last gram does not come back this way.
+        if lot is None or lot["removed"] == removed or lot["amount"] == 0:
+            return
+        self._update(lot_id, {"removed_at": time.time() if removed else None})
+        amount = lot["amount"]
+        self._log(lot_id, -amount if removed and amount else amount, reason, user_id)
+
+    def _update(self, lot_id: str, values: dict[str, Any]) -> None:
+        values = {**values, "rev": self._db.next_rev()}
+        assignments = ", ".join(f"{column} = ?" for column in values)
+        self._db.conn.execute(
+            f"UPDATE stock_lot SET {assignments} WHERE id = ?",  # noqa: S608
+            (*values.values(), lot_id),
+        )
+
+    def _log(
+        self, lot_id: str, amount: float | None, reason: str, user_id: str | None
+    ) -> None:
+        self._db.conn.execute(
+            "INSERT INTO stock_change VALUES (?, ?, ?, ?, ?)",
+            (lot_id, amount, reason, user_id, time.time()),
+        )
+
+    def _is_low(self, product_id: str) -> bool:
+        """Return whether it is time to buy this, as the user has set it."""
+        row = self._db.conn.execute(
+            "SELECT reorder, minimum FROM product WHERE id = ? AND removed_at IS NULL",
+            (product_id,),
+        ).fetchone()
+        if row is None or row["reorder"] == "never":
+            return False
+        lots = [lot for lot in self.read() if lot["product_id"] == product_id]
+        if not lots:
+            return True
+        if row["reorder"] == "empty" or any(lot["amount"] is None for lot in lots):
+            return False
+        if row["reorder"] == "opened":
+            return all(
+                lot["size"] is not None and closed_packs(lot) == 0 for lot in lots
+            )
+        return sum(lot["amount"] for lot in lots) < (row["minimum"] or 0)
+
+    def _put_on_list(self, product_id: str, user_id: str | None) -> list[str]:
+        [product] = self._db.cookbook.products([product_id])
+        listed = any(
+            item["product_id"] == product_id
+            or item["name"].strip().casefold() == product["name"].strip().casefold()
+            for item in self._db.shopping_items()
+        )
+        if listed:
+            return []
+        size = usual_size(product)
+        return [
+            self._db.add_item(
+                {
+                    "name": product["name"],
+                    "quantity": ""
+                    if size is None
+                    else format_size(size, product["unit"]),
+                    "product_id": product_id,
+                    "count": None if size is None else 1,
+                    "size": size,
+                },
+                user_id,
+            )
+        ]
+
+
+def usual_size(product: dict[str, Any]) -> float | None:
+    """Return the size that was chosen last, or else the first one."""
+    sizes: list[float] = [unit["amount"] for unit in product["units"]]
+    if product["last_size"] in sizes:
+        return product["last_size"]
+    return sizes[0] if sizes else None
+
+
+def _packs(amount: float, size: float) -> int:
+    """Round up, but not for the tiny differences that calculating leaves."""
+    return math.ceil(amount / size - 1e-6)
+
+
+def _is_partial(amount: float | None, size: float | None) -> bool:
+    if amount is None or size is None:
+        return False
+    return abs(amount / size - round(amount / size)) > 1e-6
+
+
+def closed_packs(lot: dict[str, Any]) -> int:
+    """Return how many packs have not been opened."""
+    return _packs(lot["amount"], lot["size"]) - bool(lot["opened"])
+
+
+def _is_open(lot: dict[str, Any], left: float, delta: float) -> bool:
+    """Return whether one of the packs is open after a change."""
+    size = lot["size"]
+    if size is None:
+        return bool(lot["opened"])
+    if delta < 0:
+        same_pack = _packs(left, size) == _packs(lot["amount"], size)
+        return same_pack or _is_partial(left, size)
+    return _is_partial(left, size) or (
+        bool(lot["opened"]) and not _is_partial(delta, size)
+    )
+
+
+def _moved(lot: dict[str, Any], place: str) -> dict[str, Any]:
+    """Return what else changes when a lot goes to another place."""
+    if lot["place"] == place:
+        return {}
+    if lot["place"] == "freezer":
+        return {"thawed_on": date.today().isoformat()}
+    return {"thawed_on": None} if place == "freezer" else {}
+
+
+def format_size(amount: float, unit: str) -> str:
+    """Write a size the way the app does, such as 1,5 l."""
+    if unit != "stuks" and amount >= 1000:
+        amount, unit = amount / 1000, "kg" if unit == "g" else "l"
+    return f"{round(amount, 3):g} {unit}".replace(".", ",")
+
+
+def _lot(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "product_id": row["product_id"],
+        "size": row["size"],
+        "amount": row["amount"],
+        "opened": bool(row["opened"]),
+        "place": row["place"],
+        "best_before": row["best_before"],
+        "thawed_on": row["thawed_on"],
+        "added_at": row["added_at"],
+        "removed": row["removed_at"] is not None,
+        "rev": row["rev"],
+    }

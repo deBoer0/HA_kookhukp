@@ -1,0 +1,193 @@
+"""Divide what is in the house over the planned meals.
+
+The app does the same in frontend/src/allocation.ts, because it also has to work
+without a connection. Both are tested with tests/allocation_cases.json.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+import math
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from .stock import usual_size
+
+# One of each unit in grams or milliliters, which is about the same.
+_MEASURES = {
+    "g": 1,
+    "kg": 1000,
+    "ml": 1,
+    "cl": 10,
+    "dl": 100,
+    "l": 1000,
+    "el": 15,
+    "tl": 5,
+}
+_PACKAGES = ("blik", "pot", "pak", "pakje", "zak", "zakje", "bakje")
+_SLOTS = ["breakfast", "lunch", "dinner"]
+
+# For something in the freezer of which nobody has said how long it takes.
+DEFAULT_THAW_HOURS = 24
+
+type Rows = list[dict[str, Any]]
+
+
+def needed_amount(
+    line: dict[str, Any], factor: float, product: dict[str, Any]
+) -> float | None:
+    """Return what a recipe needs in the unit of the product, or None if unknown."""
+    if line["amount"] is None:
+        return None
+    amount: float = line["amount"] * factor
+    unit = line["unit"]
+    for own in product["units"]:
+        if own["name"] and own["name"] == unit:
+            return amount * float(own["amount"])
+    if product["unit"] == "stuks" and unit == "stuks":
+        return amount
+    if product["unit"] != "stuks" and unit in _MEASURES:
+        return amount * _MEASURES[unit]
+    size = usual_size(product)
+    return amount * size if unit in _PACKAGES and size is not None else None
+
+
+def _candidates(
+    product: dict[str, Any],
+    products: dict[str, dict[str, Any]],
+    lots: Rows,
+) -> Rows:
+    """Return the lots that can be used, in the order in which to use them."""
+    order = [product["id"]] + [
+        key
+        for key in product["substitutes"]
+        if key in products and products[key]["unit"] == product["unit"]
+    ]
+    return sorted(
+        (lot for lot in lots if lot["product_id"] in order),
+        key=lambda lot: (
+            order.index(lot["product_id"]),
+            lot["place"] == "freezer",
+            not lot["opened"],
+            lot["best_before"] or "9999",
+            lot["added_at"],
+            lot["id"],
+        ),
+    )
+
+
+def allocate(
+    meals: Rows, recipes: Rows, products: Rows, lots: Rows
+) -> dict[str, list[dict[str, Any]]]:
+    """Return for every meal what each ingredient takes and what is missing.
+
+    An amount of None in a take means: some of it.
+    """
+    recipes_by_id = {recipe["id"]: recipe for recipe in recipes}
+    products_by_id = {product["id"]: product for product in products}
+    left = {
+        lot["id"]: math.inf if lot["amount"] is None else lot["amount"] for lot in lots
+    }
+    result: dict[str, list[dict[str, Any]]] = {}
+    for meal in sorted(
+        meals, key=lambda meal: (meal["date"], _SLOTS.index(meal["slot"]), meal["id"])
+    ):
+        lines = result.setdefault(meal["id"], [])
+        recipe = recipes_by_id.get(meal["recipe_id"])
+        for ingredient in recipe["ingredients"] if recipe else []:
+            product = products_by_id.get(ingredient["product_id"])
+            if recipe is None or product is None:
+                continue
+            factor = meal["servings"] / recipe["servings"]
+            needed = needed_amount(ingredient, factor, product)
+            missing = needed
+            takes = []
+            for lot in _candidates(product, products_by_id, lots):
+                if left[lot["id"]] <= 1e-6:
+                    continue
+                if missing is None:
+                    takes.append({"lot": lot, "amount": None})
+                    break
+                if missing <= 1e-6:
+                    break
+                if left[lot["id"]] == math.inf:
+                    takes.append({"lot": lot, "amount": None})
+                    missing = 0
+                    break
+                amount = min(missing, left[lot["id"]])
+                left[lot["id"]] -= amount
+                missing -= amount
+                takes.append({"lot": lot, "amount": amount})
+            lines.append(
+                {
+                    "product_id": product["id"],
+                    "optional": ingredient["optional"],
+                    "needed": needed,
+                    "missing": missing,
+                    "takes": takes,
+                }
+            )
+    return result
+
+
+def _amount_to_thaw(take: dict[str, Any], unit: str) -> float | None:
+    """Return how much to take out, or None for everything.
+
+    Nobody takes 300 g out of a frozen pack of 500 g.
+    """
+    lot, amount = take["lot"], take["amount"]
+    if amount is None or lot["amount"] is None:
+        return None
+    if lot["size"] is not None:
+        amount = math.ceil(amount / lot["size"] - 1e-6) * lot["size"]
+    elif unit == "stuks":
+        amount = math.ceil(amount - 1e-6)
+    else:
+        return None
+    return amount if amount < lot["amount"] else None
+
+
+def find_thaws(
+    data: dict[str, Rows], meal_times: dict[str, str], now: datetime
+) -> Rows:
+    """Return what has to come out of the freezer for meals that are still ahead."""
+    zone = now.tzinfo or ZoneInfo("UTC")
+    ahead = []
+    for meal in data["meals"]:
+        eaten_at = datetime.combine(
+            date.fromisoformat(meal["date"]),
+            time.fromisoformat(meal_times[meal["slot"]]),
+            zone,
+        )
+        if not meal["cooked"] and eaten_at > now:
+            ahead.append({**meal, "eaten_at": eaten_at})
+    products = {product["id"]: product for product in data["products"]}
+    allocated = allocate(ahead, data["recipes"], data["products"], data["stock"])
+    thaws = []
+    for meal in ahead:
+        parts: dict[str, dict[str, Any]] = {}
+        longest = 0.0
+        for line in allocated[meal["id"]]:
+            for take in line["takes"]:
+                lot = take["lot"]
+                product = products[lot["product_id"]]
+                hours = product["thaw_hours"]
+                if hours is None:
+                    hours = DEFAULT_THAW_HOURS
+                if lot["place"] != "freezer" or line["optional"] or hours == 0:
+                    continue
+                longest = max(longest, hours)
+                parts[lot["id"]] = {
+                    "lot": lot,
+                    "product": product,
+                    "amount": _amount_to_thaw(take, product["unit"]),
+                }
+        if parts:
+            # Counted in real hours, also when summer time starts or ends.
+            latest = (
+                meal["eaten_at"].astimezone(ZoneInfo("UTC")) - timedelta(hours=longest)
+            ).astimezone(zone)
+            thaws.append(
+                {"meal": meal, "parts": list(parts.values()), "latest": latest}
+            )
+    return thaws
