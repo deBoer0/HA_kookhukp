@@ -6,5 +6,21 @@
         "description": "Add Kookhulp? The app then appears in the sidebar of all users."
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kookhulp",
+        "description": "Choose no phone to send reminders to every phone with the Home Assistant app.",
+        "data": {
+          "phones": "Phones for thaw reminders",
+          "remind_at": "First reminder",
+          "remind_again_at": "Second reminder, if nobody confirms",
+          "dinner": "Dinner",
+          "lunch": "Lunch",
+          "breakfast": "Breakfast"
+        }
+      }
+    }
   }
 }

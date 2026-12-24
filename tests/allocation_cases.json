@@ -1,0 +1,877 @@
+[
+ {
+  "name": "two meals share one stock, the first one gets it",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "pasta",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "a",
+    "product_id": "pasta",
+    "size": null,
+    "amount": 400,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "pasta",
+      "amount": 0.5,
+      "unit": "kg",
+      "optional": false
+     }
+    ]
+   },
+   {
+    "id": "y",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "pasta",
+      "amount": 300,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "2",
+    "date": "2026-12-25",
+    "slot": "dinner",
+    "recipe_id": "y",
+    "name": "y",
+    "servings": 4,
+    "cooked": false
+   },
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 500,
+     "missing": 100,
+     "takes": [
+      [
+       "a",
+       400
+      ]
+     ]
+    }
+   ],
+   "2": [
+    {
+     "needed": 300,
+     "missing": 300,
+     "takes": []
+    }
+   ]
+  },
+  "thaws": []
+ },
+ {
+  "name": "opened first, then what expires first, and the freezer last",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "melk",
+    "unit": "ml",
+    "units": [
+     {
+      "name": "",
+      "amount": 1000
+     }
+    ],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 0
+   }
+  ],
+  "lots": [
+   {
+    "id": "frozen",
+    "product_id": "melk",
+    "size": 1000,
+    "amount": 1000,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "late",
+    "product_id": "melk",
+    "size": 1000,
+    "amount": 1000,
+    "opened": false,
+    "place": "pantry",
+    "best_before": "2027-01-09",
+    "added_at": 0
+   },
+   {
+    "id": "soon",
+    "product_id": "melk",
+    "size": 1000,
+    "amount": 1000,
+    "opened": false,
+    "place": "pantry",
+    "best_before": "2026-12-26",
+    "added_at": 5
+   },
+   {
+    "id": "open",
+    "product_id": "melk",
+    "size": 1000,
+    "amount": 200,
+    "opened": true,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "melk",
+      "amount": 2.5,
+      "unit": "l",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 2500,
+     "missing": 0,
+     "takes": [
+      [
+       "open",
+       200
+      ],
+      [
+       "soon",
+       1000
+      ],
+      [
+       "late",
+       1000
+      ],
+      [
+       "frozen",
+       300
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": []
+ },
+ {
+  "name": "a substitute fills in, but only in one direction",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "ui",
+    "unit": "stuks",
+    "units": [],
+    "last_size": null,
+    "substitutes": [
+     "rode ui"
+    ],
+    "thaw_hours": null
+   },
+   {
+    "id": "rode ui",
+    "unit": "stuks",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "rood",
+    "product_id": "rode ui",
+    "size": null,
+    "amount": 2,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "geel",
+    "product_id": "ui",
+    "size": null,
+    "amount": 1,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "ui",
+      "amount": 2,
+      "unit": "stuks",
+      "optional": false
+     }
+    ]
+   },
+   {
+    "id": "y",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "rode ui",
+      "amount": 3,
+      "unit": "stuks",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   },
+   {
+    "id": "2",
+    "date": "2026-12-25",
+    "slot": "dinner",
+    "recipe_id": "y",
+    "name": "y",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 2,
+     "missing": 0,
+     "takes": [
+      [
+       "geel",
+       1
+      ],
+      [
+       "rood",
+       1
+      ]
+     ]
+    }
+   ],
+   "2": [
+    {
+     "needed": 3,
+     "missing": 2,
+     "takes": [
+      [
+       "rood",
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": []
+ },
+ {
+  "name": "amounts that cannot be counted",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "zout",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "knoflook",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "tomaat",
+    "unit": "g",
+    "units": [
+     {
+      "name": "",
+      "amount": 400
+     }
+    ],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "olie",
+    "unit": "ml",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "z",
+    "product_id": "zout",
+    "size": null,
+    "amount": null,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "t",
+    "product_id": "tomaat",
+    "size": 400,
+    "amount": 800,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "o",
+    "product_id": "olie",
+    "size": null,
+    "amount": null,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "zout",
+      "amount": null,
+      "unit": "",
+      "optional": false
+     },
+     {
+      "product_id": "knoflook",
+      "amount": 2,
+      "unit": "teen",
+      "optional": false
+     },
+     {
+      "product_id": "tomaat",
+      "amount": 2,
+      "unit": "blik",
+      "optional": false
+     },
+     {
+      "product_id": "olie",
+      "amount": 2,
+      "unit": "el",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 2,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": null,
+     "missing": null,
+     "takes": [
+      [
+       "z",
+       null
+      ]
+     ]
+    },
+    {
+     "needed": null,
+     "missing": null,
+     "takes": []
+    },
+    {
+     "needed": 400,
+     "missing": 0,
+     "takes": [
+      [
+       "t",
+       400
+      ]
+     ]
+    },
+    {
+     "needed": 15,
+     "missing": 0,
+     "takes": [
+      [
+       "o",
+       null
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": []
+ },
+ {
+  "name": "chicken for Thursday comes out on Wednesday evening, a whole pack at a time",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "kip",
+    "unit": "g",
+    "units": [
+     {
+      "name": "",
+      "amount": 500
+     }
+    ],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 20
+   },
+   {
+    "id": "erwten",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 0
+   }
+  ],
+  "lots": [
+   {
+    "id": "k",
+    "product_id": "kip",
+    "size": 500,
+    "amount": 1500,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "e",
+    "product_id": "erwten",
+    "size": null,
+    "amount": 900,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "kip",
+      "amount": 600,
+      "unit": "g",
+      "optional": false
+     },
+     {
+      "product_id": "erwten",
+      "amount": 300,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 600,
+     "missing": 0,
+     "takes": [
+      [
+       "k",
+       600
+      ]
+     ]
+    },
+    {
+     "needed": 300,
+     "missing": 0,
+     "takes": [
+      [
+       "e",
+       300
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-23T22:00",
+    "parts": [
+     [
+      "k",
+      1000
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "nothing has to thaw when there is enough outside the freezer",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "kip",
+    "unit": "g",
+    "units": [
+     {
+      "name": "",
+      "amount": 500
+     }
+    ],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 20
+   }
+  ],
+  "lots": [
+   {
+    "id": "k",
+    "product_id": "kip",
+    "size": 500,
+    "amount": 500,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "f",
+    "product_id": "kip",
+    "size": 500,
+    "amount": 500,
+    "opened": false,
+    "place": "fridge",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "kip",
+      "amount": 500,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   },
+   {
+    "id": "2",
+    "date": "2026-12-22",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   },
+   {
+    "id": "3",
+    "date": "2026-12-25",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": true
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 500,
+     "missing": 0,
+     "takes": [
+      [
+       "f",
+       500
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": []
+ },
+ {
+  "name": "without a thawing time it takes a day, and loose things come out as they are",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "gehakt",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "brood",
+    "unit": "stuks",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 4
+   },
+   {
+    "id": "room",
+    "unit": "ml",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 8
+   }
+  ],
+  "lots": [
+   {
+    "id": "g",
+    "product_id": "gehakt",
+    "size": null,
+    "amount": 750,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "b",
+    "product_id": "brood",
+    "size": null,
+    "amount": 6,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "r",
+    "product_id": "room",
+    "size": null,
+    "amount": 500,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "gehakt",
+      "amount": 300,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   },
+   {
+    "id": "y",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "brood",
+      "amount": 1.5,
+      "unit": "stuks",
+      "optional": false
+     },
+     {
+      "product_id": "room",
+      "amount": 100,
+      "unit": "ml",
+      "optional": true
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-25",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   },
+   {
+    "id": "2",
+    "date": "2026-12-25",
+    "slot": "lunch",
+    "recipe_id": "y",
+    "name": "y",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 300,
+     "missing": 0,
+     "takes": [
+      [
+       "g",
+       300
+      ]
+     ]
+    }
+   ],
+   "2": [
+    {
+     "needed": 1.5,
+     "missing": 0,
+     "takes": [
+      [
+       "b",
+       1.5
+      ]
+     ]
+    },
+    {
+     "needed": 100,
+     "missing": 0,
+     "takes": [
+      [
+       "r",
+       100
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-24T18:00",
+    "parts": [
+     [
+      "g",
+      null
+     ]
+    ]
+   },
+   {
+    "meal": "2",
+    "latest": "2026-12-25T08:30",
+    "parts": [
+     [
+      "b",
+      2
+     ]
+    ]
+   }
+  ]
+ }
+]

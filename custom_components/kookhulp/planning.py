@@ -5,6 +5,7 @@ Like the rest of the database, everything here blocks and runs in the executor.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, timedelta
 import sqlite3
 import time
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import voluptuous as vol
 
 from .validation import (
+    DAY,
     ID,
     NAME,
     PURCHASE,
@@ -57,19 +59,11 @@ CREATE TABLE weekly_product (
 _KEEP = timedelta(days=35)
 
 
-def _date(value: Any) -> str:
-    """Check a date and return it as it is stored, such as 2026-12-24."""
-    try:
-        return date.fromisoformat(value).isoformat()
-    except (TypeError, ValueError) as err:
-        raise vol.Invalid("expected a date") from err
-
-
 SAVE_MEAL = {
     vol.Required("key"): ID,
     vol.Required("base_rev"): REV,
     vol.Required("meal"): {
-        vol.Required("date"): _date,
+        vol.Required("date"): DAY,
         vol.Required("slot"): vol.In(["breakfast", "lunch", "dinner"]),
         # Without a recipe it is only a name, such as eating out.
         vol.Required("recipe_id"): vol.Any(None, ID),
@@ -87,7 +81,7 @@ SAVE_WEEKLY = {
     },
 }
 SET_LISTED = {
-    vol.Required("date"): _date,
+    vol.Required("date"): DAY,
     vol.Required("meals"): vol.All([ID], vol.Length(max=100)),
     vol.Required("weekly"): vol.All([ID], vol.Length(max=500)),
 }
@@ -132,7 +126,8 @@ class Planning:
                 "ON CONFLICT (id) DO UPDATE SET date = excluded.date, "
                 "slot = excluded.slot, recipe_id = excluded.recipe_id, "
                 "name = excluded.name, servings = excluded.servings, "
-                "listed_at = CASE WHEN ? THEN listed_at END, rev = excluded.rev",
+                "listed_at = CASE WHEN ? THEN listed_at END, "
+                "cooked_at = CASE WHEN ? THEN cooked_at END, rev = excluded.rev",
                 (
                     key,
                     meal["date"],
@@ -142,6 +137,7 @@ class Planning:
                     meal["servings"],
                     user_id,
                     self._db.next_rev(),
+                    bool(same_recipe),
                     bool(same_recipe),
                 ),
             )
@@ -210,12 +206,16 @@ class Planning:
                     (data["date"], self._db.next_rev(), key),
                 )
             return {
-                "meals": [existing(self._read("meal", key)) for key in data["meals"]],
+                "meals": self.meals(data["meals"]),
                 "weekly": [
                     existing(self._read("weekly_product", key))
                     for key in data["weekly"]
                 ],
             }
+
+    def meals(self, ids: Iterable[str]) -> list[dict[str, Any]]:
+        """Return those of these meals that exist, also if they were removed."""
+        return [meal for key in ids if (meal := self._read("meal", key)) is not None]
 
     def _check_exists(self, table: str, key: str) -> None:
         row = self._db.conn.execute(
@@ -257,6 +257,7 @@ def _meal(row: sqlite3.Row) -> dict[str, Any]:
         "name": row["name"],
         "servings": row["servings"],
         "listed": row["listed_at"] is not None,
+        "cooked": row["cooked_at"] is not None,
         "removed": row["removed_at"] is not None,
         "rev": row["rev"],
     }

@@ -105,7 +105,18 @@ _PRODUCT_FIELDS = {
     # Products that may take its place in a recipe, such as rode ui for ui. This
     # does not work the other way around: a recipe with rode ui needs rode ui.
     vol.Optional("substitutes", default=list): vol.All([ID], vol.Length(max=50)),
+    # An older app does not send the rest, which then stays as it is.
+    # Whether we keep track of how much there is, or only of whether there is any.
+    vol.Optional("counted"): bool,
+    # When it goes to the shopping list by itself.
+    vol.Optional("reorder"): vol.In(["never", "opened", "minimum", "empty"]),
+    vol.Optional("minimum"): vol.Any(None, AMOUNT),
+    # In the refrigerator. 0 is for what can be cooked frozen.
+    vol.Optional("thaw_hours"): vol.Any(
+        None, vol.All(vol.Any(int, float), vol.Range(min=0, max=240))
+    ),
 }
+_STOCK_COLUMNS = ("counted", "reorder", "minimum", "thaw_hours")
 _NEW_PRODUCTS = vol.All(
     [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
 )
@@ -185,6 +196,12 @@ class Cookbook:
             if not must_write(current, product, data["base_rev"]):
                 return {"products": [current], "recipes": []}
             self._check_names(product_id, product)
+            if (
+                current is not None
+                and current["unit"] != product["unit"]
+                and self._in_stock(product_id)
+            ):
+                raise RefusedError("unit_in_use", "The stock is counted in this unit")
             self._write_new_products(missing)
             self._write_product(product_id, product)
             restored = self._restore_products(product["substitutes"])
@@ -206,12 +223,21 @@ class Cookbook:
                     "recipe_id WHERE product_id = ? AND removed_at IS NULL",
                     (product_id,),
                 ).fetchone()
-                if used:
-                    raise RefusedError("in_use", "A recipe uses this product")
+                if used or self._in_stock(product_id):
+                    raise RefusedError(
+                        "in_use", "This product is in a recipe or in stock"
+                    )
             else:
                 self._check_names(product_id, product)
             self._set_removed("product", product_id, data["removed"])
             return {"products": [self._product(product_id)], "recipes": []}
+
+    def _in_stock(self, product_id: str) -> bool:
+        row = self._db.conn.execute(
+            "SELECT 1 FROM stock_lot WHERE product_id = ? AND removed_at IS NULL",
+            (product_id,),
+        ).fetchone()
+        return row is not None
 
     def remember_size(self, product_id: str, size: float) -> bool:
         """Make this the size to suggest next time. Returns if anything changed.
@@ -350,6 +376,12 @@ class Cookbook:
             "unit = excluded.unit, rev = excluded.rev, removed_at = NULL",
             (product_id, product["name"], product["unit"], self._db.next_rev()),
         )
+        for column in _STOCK_COLUMNS:
+            if column in product:
+                conn.execute(
+                    f"UPDATE product SET {column} = ? WHERE id = ?",  # noqa: S608
+                    (product[column], product_id),
+                )
         for table in ("product_unit", "product_alias", "product_substitute"):
             conn.execute(
                 f"DELETE FROM {table} WHERE product_id = ?",  # noqa: S608
@@ -453,6 +485,11 @@ class Cookbook:
             "unit": row["unit"],
             "units": [dict(unit) for unit in units],
             "last_size": row["last_size"],
+            "last_place": row["last_place"],
+            "counted": bool(row["counted"]),
+            "reorder": row["reorder"],
+            "minimum": row["minimum"],
+            "thaw_hours": row["thaw_hours"],
             "aliases": [alias["name"] for alias in aliases],
             "substitutes": [other["substitute_id"] for other in substitutes],
             "removed": row["removed_at"] is not None,

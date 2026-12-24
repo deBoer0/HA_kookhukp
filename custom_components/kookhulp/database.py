@@ -11,15 +11,16 @@ from pathlib import Path
 import sqlite3
 import time
 from typing import Any
+from uuid import uuid4
 
 import voluptuous as vol
 
-from . import cookbook, planning
-from .validation import ID, NAME, PURCHASE, QUANTITY, Changes
+from . import cookbook, planning, stock
+from .validation import ID, IDS, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -49,8 +50,6 @@ ALTER TABLE shopping_item ADD COLUMN product_id TEXT REFERENCES product (id);
 ALTER TABLE shopping_item ADD COLUMN count INTEGER;
 ALTER TABLE shopping_item ADD COLUMN size REAL;
 """
-
-_IDS = vol.All([ID], vol.Length(min=1, max=1000))
 
 
 def _op(op_type: str, fields: dict[Any, Any]) -> vol.Schema:
@@ -83,8 +82,9 @@ _OPS = {
         },
     ),
     "check": _op("check", {vol.Required("id"): ID, vol.Required("checked"): bool}),
-    "remove": _op("remove", {vol.Required("ids"): _IDS}),
-    "restore": _op("restore", {vol.Required("ids"): _IDS}),
+    "remove": _op("remove", {vol.Required("ids"): IDS}),
+    "restore": _op("restore", {vol.Required("ids"): IDS}),
+    **{op_type: _op(op_type, fields) for op_type, fields in stock.OPS.items()},
 }
 
 
@@ -98,6 +98,7 @@ class Database:
         self._conn: sqlite3.Connection | None = None
         self.cookbook = cookbook.Cookbook(self)
         self.planning = planning.Planning(self)
+        self.stock = stock.Stock(self)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -165,6 +166,7 @@ class Database:
             _SHOPPING_SCHEMA,
             cookbook.SCHEMA,
             _SHOPPING_SIZES_SCHEMA + cookbook.SIZES_SCHEMA + planning.SCHEMA,
+            stock.SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(
@@ -216,7 +218,7 @@ class Database:
         """Apply changes and return what changed and the refused op ids.
 
         An op that was applied before is skipped, so a phone can safely resend
-        an op of which it never got the answer. Its items are still returned.
+        an op of which it never got the answer. What it changed is still returned.
         """
         changed: dict[str, None] = {}
         products: dict[str, None] = {}
@@ -231,11 +233,13 @@ class Database:
                     rejected.append(str(op_id))
                     continue
                 changed.update(dict.fromkeys(self._apply_once(op, user_id)))
-                if op.get("product_id") and op["size"] is not None:
+                if op.get("product_id"):
                     products[op["product_id"]] = None
             changes = {
                 "items": self._items_by_id(changed),
                 "products": self._existing_products(products),
+                "stock": self.stock.lots(changed),
+                "meals": self.planning.meals(changed),
             }
         return changes, rejected
 
@@ -255,13 +259,22 @@ class Database:
         if applied is not None:
             return applied["item_ids"].split(",")
 
-        ids = op["ids"] if "ids" in op else [op["id"]]
-        for item_id in ids:
-            self._apply(op, item_id, user_id)
+        if op["type"] in stock.OPS:
+            ids = self.stock.apply(op, user_id)
+        else:
+            ids = op["ids"] if "ids" in op else [op["id"]]
+            for item_id in ids:
+                self._apply(op, item_id, user_id)
         self.conn.execute(
             "INSERT INTO applied_op VALUES (?, ?)", (op["op_id"], ",".join(ids))
         )
         return ids
+
+    def add_item(self, values: dict[str, Any], user_id: str | None) -> str:
+        """Put something on the list without a phone asking for it."""
+        item_id = uuid4().hex
+        self._apply({"type": "add", **values}, item_id, user_id)
+        return item_id
 
     def _apply(self, op: dict[str, Any], item_id: str, user_id: str | None) -> None:
         now = time.time()

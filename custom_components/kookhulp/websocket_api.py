@@ -74,7 +74,7 @@ def _get_store(
 
 def _all_kinds(changes: Changes) -> Changes:
     """Fill in the kinds without a change, so the app does not have to check."""
-    kinds = ("items", "products", "recipes", "meals", "weekly")
+    kinds = ("items", "products", "recipes", "meals", "weekly", "stock", "settings")
     return {kind: changes.get(kind, []) for kind in kinds}
 
 
