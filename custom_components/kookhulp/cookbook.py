@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
+from .spoons import teaspoon_of
 from .validation import (
     AMOUNT,
     ID,
@@ -117,6 +118,23 @@ UPDATE product SET always_there = 1, reorder = 'never'
     WHERE lower(trim(name)) IN {_TAP_WATER};
 """  # noqa: S608
 
+# Until now a teaspoon of something new made it a product in milliliters. Correct
+# that for what is sold in grams, unless something was already counted in it.
+TEASPOON_SCHEMA = """
+ALTER TABLE product ADD COLUMN teaspoon REAL;
+UPDATE product SET unit = 'g'
+    WHERE teaspoon_of(name) IS NOT NULL AND minimum IS NULL
+    AND id NOT IN (SELECT product_id FROM product_unit)
+    AND id NOT IN (SELECT product_id FROM stock_lot)
+    AND (unit = 'ml' OR unit = 'stuks' AND id IN (
+        SELECT product_id FROM recipe_ingredient WHERE unit IN ('tl', 'el')
+    ) AND id NOT IN (
+        SELECT product_id FROM recipe_ingredient
+        WHERE product_id IS NOT NULL AND unit NOT IN ('', 'tl', 'el')
+    ));
+UPDATE product SET teaspoon = teaspoon_of(name) WHERE unit = 'g';
+"""
+
 _UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
 
 _PRODUCT_FIELDS = {
@@ -139,6 +157,10 @@ _PRODUCT_FIELDS = {
     # does not work the other way around: a recipe with rode ui needs rode ui.
     vol.Optional("substitutes", default=list): vol.All([ID], vol.Length(max=50)),
     # An older app does not send the rest, which then stays as it is.
+    # The weight in grams. Without it we make an estimate.
+    vol.Optional("teaspoon"): vol.Any(
+        None, vol.All(vol.Any(int, float), vol.Range(min=0.1, max=50))
+    ),
     # Such as water: it is not bought, and a recipe never lacks it.
     vol.Optional("always_there"): bool,
     # Whether we keep track of how much there is, or only of whether there is any.
@@ -151,7 +173,14 @@ _PRODUCT_FIELDS = {
         None, vol.All(vol.Any(int, float), vol.Range(min=0, max=240))
     ),
 }
-_STOCK_COLUMNS = ("always_there", "counted", "reorder", "minimum", "thaw_hours")
+_OPTIONAL_COLUMNS = (
+    "teaspoon",
+    "always_there",
+    "counted",
+    "reorder",
+    "minimum",
+    "thaw_hours",
+)
 _NEW_PRODUCTS = vol.All(
     [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
 )
@@ -243,6 +272,8 @@ class Cookbook:
                 ],
             }
             current = self._product(product_id)
+            if current is None or "teaspoon" in product:
+                product["teaspoon"] = _teaspoon(product)
             if not must_write(current, product, data["base_rev"]):
                 return {"products": [current], "recipes": []}
             self._check_names(product_id, product)
@@ -414,12 +445,17 @@ class Cookbook:
         for product_id, product in products.items():
             if self._product(product_id) is not None:
                 raise RefusedError("conflict", "This product id is in use")
-            # A product that is added on the side only has a name and a unit.
+            # A product that is added on the side only has a name and a unit. The
+            # unit is that of a recipe, but what we know the weight of is sold in
+            # grams.
+            if product["unit"] == "ml" and teaspoon_of(product["name"]) is not None:
+                product = {**product, "unit": "g"}
             self._write_product(
                 product_id,
                 {
                     "always_there": _key(product["name"]) in _TAP_WATER,
                     **product,
+                    "teaspoon": _teaspoon(product),
                     "aliases": [],
                     "substitutes": [],
                 },
@@ -467,7 +503,7 @@ class Cookbook:
             "unit = excluded.unit, rev = excluded.rev, removed_at = NULL",
             (product_id, product["name"], product["unit"], self._db.next_rev()),
         )
-        for column in _STOCK_COLUMNS:
+        for column in _OPTIONAL_COLUMNS:
             if column in product:
                 conn.execute(
                     f"UPDATE product SET {column} = ? WHERE id = ?",  # noqa: S608
@@ -578,6 +614,7 @@ class Cookbook:
             "units": [dict(unit) for unit in units],
             "last_size": row["last_size"],
             "last_place": row["last_place"],
+            "teaspoon": row["teaspoon"],
             "always_there": bool(row["always_there"]),
             "counted": bool(row["counted"]),
             "reorder": row["reorder"],
@@ -615,6 +652,14 @@ class Cookbook:
             "removed": row["removed_at"] is not None,
             "rev": row["rev"],
         }
+
+
+def _teaspoon(product: dict[str, Any]) -> float | None:
+    """Return what the user entered or else an estimate."""
+    if product["unit"] != "g":
+        return None
+    weight: float | None = product.get("teaspoon")
+    return teaspoon_of(product["name"]) if weight is None else weight
 
 
 def _part_ids(recipe: dict[str, Any]) -> list[str]:

@@ -219,6 +219,8 @@ export interface Sized {
   unit: BaseUnit;
   /** The sizes in which it is sold, with or without a name. */
   units: { name: string; amount: number }[];
+  /** The weight in grams. Without it we count it like water. */
+  teaspoon?: number | null;
 }
 
 export type Converted =
@@ -235,11 +237,12 @@ export function convert(amount: number, unit: string, product: Sized): Converted
   }
   const measure = MEASURES[unit];
   if (product.unit === "stuks" ? unit === "stuks" : measure !== undefined) {
-    return { type: "amount", value: amount * (measure ?? 1) };
+    const byWeight = product.unit === "g" && unit !== "g" && unit !== "kg";
+    // Water is 5 g per teaspoon, and most spices are a lot less.
+    const weight = byWeight ? (product.teaspoon || 5) / 5 : 1;
+    return { type: "amount", value: amount * (measure ?? 1) * weight };
   }
-  return PACKAGES.includes(unit)
-    ? { type: "packages", value: amount }
-    : { type: "unknown" };
+  return PACKAGES.includes(unit) ? { type: "packages", value: amount } : { type: "unknown" };
 }
 
 /** Show a size, such as 350 g or 1,5 l. */
@@ -251,13 +254,21 @@ export function formatSize(amount: number, unit: BaseUnit): string {
 }
 
 /** Read a size. Without a unit it is in the unit of the product. */
-export function parseSize(text: string, unit: BaseUnit): number | null {
+export function parseSize(
+  text: string,
+  unit: BaseUnit,
+  teaspoon: number | null = null,
+): number | null {
   const [, number = "", word = ""] = /^([\d\s.,/⅛¼⅓½⅔¾]+)\s*(\S*)$/.exec(text.trim()) ?? [];
   const amount = parseAmount(number);
   if (amount === null) {
     return null;
   }
-  const converted = convert(amount, word ? unitName(word) : unit, { unit, units: [] });
+  const converted = convert(amount, word ? unitName(word) : unit, {
+    unit,
+    units: [],
+    teaspoon,
+  });
   return converted.type === "amount" ? converted.value : null;
 }
 

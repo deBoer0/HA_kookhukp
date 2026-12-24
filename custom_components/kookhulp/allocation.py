@@ -48,7 +48,10 @@ def needed_amount(
     if product["unit"] == "stuks" and unit == "stuks":
         return amount
     if product["unit"] != "stuks" and unit in _MEASURES:
-        return amount * _MEASURES[unit]
+        by_weight = product["unit"] == "g" and unit not in ("g", "kg")
+        # Water is 5 g per teaspoon, and most spices are a lot less.
+        weight = (product.get("teaspoon") or 5) / 5 if by_weight else 1
+        return amount * _MEASURES[unit] * weight
     size = usual_size(product)
     return amount * size if unit in _PACKAGES and size is not None else None
 

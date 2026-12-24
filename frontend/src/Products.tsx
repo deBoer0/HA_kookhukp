@@ -126,6 +126,7 @@ interface Form {
   aliases: string[];
   /** Names; the products are looked up when saving. */
   substitutes: string[];
+  teaspoon: string;
   always_there: boolean;
   counted: boolean;
   reorder: Product["reorder"];
@@ -164,6 +165,10 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
   if (thaw !== null && !(thaw >= 0 && thaw <= 240)) {
     return "Vul de ontdooitijd in als een aantal uren, zoals 24.";
   }
+  const teaspoon = form.teaspoon.trim() ? Number(form.teaspoon.replace(",", ".")) : null;
+  if (form.unit === "g" && teaspoon !== null && !(teaspoon >= 0.1 && teaspoon <= 50)) {
+    return "Vul het gewicht van een theelepel in als een aantal gram, zoals 2,5.";
+  }
   const newProducts: NewProduct[] = [];
   const substitutes = form.substitutes.map((name) => {
     const known = findProduct(others, name);
@@ -184,6 +189,7 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
       units,
       aliases: form.aliases,
       substitutes,
+      teaspoon: form.unit === "g" ? teaspoon : null,
       always_there: form.always_there,
       counted: form.counted,
       // Of what is not counted we only know that it is gone.
@@ -215,6 +221,7 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
     substitutes: (product?.substitutes ?? []).flatMap(
       (id) => cookbook.products.find((other) => other.id === id)?.name ?? [],
     ),
+    teaspoon: product?.teaspoon == null ? "" : formatExact(product.teaspoon),
     always_there: product?.always_there ?? false,
     counted: product?.counted ?? true,
     reorder: product?.reorder ?? "never",
@@ -358,6 +365,25 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
             </select>
           )}
         </Field>
+
+        {form.unit === "g" && (
+          <Field
+            label="Gram per theelepel"
+            hint="Voor recepten met tl en el. Een eetlepel telt als drie theelepels. Laat je dit leeg, dan maakt de app een schatting."
+          >
+            {(id) => (
+              <input
+                id={id}
+                inputMode="decimal"
+                placeholder="Schatting"
+                value={form.teaspoon}
+                maxLength={5}
+                autoComplete="off"
+                onChange={(event) => change({ teaspoon: event.target.value })}
+              />
+            )}
+          </Field>
+        )}
 
         <h3>Maten</h3>
         <p className="hint">

@@ -71,7 +71,8 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
       if (/^\s*(0.*)?$/.test(text) && parseSize(text, row.line.product.unit) === null) {
         continue;
       }
-      let wanted = parseSize(text, row.line.product.unit);
+      const { unit, teaspoon } = row.line.product;
+      let wanted = parseSize(text, unit, teaspoon);
       if (wanted === null) {
         setProblem(`Hoeveel ${row.line.product.name} is er gebruikt? “${text}” is niet te lezen.`);
         return;
