@@ -14,12 +14,12 @@ from typing import Any
 
 import voluptuous as vol
 
-from . import cookbook
-from .validation import ID, NAME
+from . import cookbook, planning
+from .validation import ID, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -44,8 +44,13 @@ CREATE TABLE meta (
 INSERT INTO meta VALUES ('rev', 0);
 """
 
+_SHOPPING_SIZES_SCHEMA = """
+ALTER TABLE shopping_item ADD COLUMN product_id TEXT REFERENCES product (id);
+ALTER TABLE shopping_item ADD COLUMN count INTEGER;
+ALTER TABLE shopping_item ADD COLUMN size REAL;
+"""
+
 _IDS = vol.All([ID], vol.Length(min=1, max=1000))
-_QUANTITY = vol.All(str, vol.Strip, vol.Length(max=100))
 
 
 def _op(op_type: str, fields: dict[Any, Any]) -> vol.Schema:
@@ -62,7 +67,8 @@ _OPS = {
         {
             vol.Required("id"): ID,
             vol.Required("name"): NAME,
-            vol.Optional("quantity", default=""): _QUANTITY,
+            vol.Optional("quantity", default=""): QUANTITY,
+            **PURCHASE,
         },
     ),
     "edit": _op(
@@ -70,7 +76,10 @@ _OPS = {
         {
             vol.Required("id"): ID,
             vol.Optional("name"): NAME,
-            vol.Optional("quantity"): _QUANTITY,
+            # These belong together. An older app only sends the text, and what we
+            # knew about the count and the size does not hold any more then.
+            vol.Optional("quantity"): QUANTITY,
+            **PURCHASE,
         },
     ),
     "check": _op("check", {vol.Required("id"): ID, vol.Required("checked"): bool}),
@@ -88,6 +97,7 @@ class Database:
         self.copy_path = path.with_name(f"{path.stem}-backup{path.suffix}")
         self._conn: sqlite3.Connection | None = None
         self.cookbook = cookbook.Cookbook(self)
+        self.planning = planning.Planning(self)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -151,7 +161,11 @@ class Database:
                 f"only knows up to {SCHEMA_VERSION}. Update Kookhulp"
             )
         # One entry for every version of the schema, starting with version 1.
-        steps = [_SHOPPING_SCHEMA, cookbook.SCHEMA]
+        steps = [
+            _SHOPPING_SCHEMA,
+            cookbook.SCHEMA,
+            _SHOPPING_SIZES_SCHEMA + cookbook.SIZES_SCHEMA + planning.SCHEMA,
+        ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(
                 f"BEGIN; {step} PRAGMA user_version = {number}; COMMIT;"
@@ -198,13 +212,14 @@ class Database:
 
     def apply_shopping_ops(
         self, ops: list[Any], user_id: str | None
-    ) -> tuple[list[dict[str, Any]], list[str]]:
-        """Apply changes and return the changed items and the refused op ids.
+    ) -> tuple[Changes, list[str]]:
+        """Apply changes and return what changed and the refused op ids.
 
         An op that was applied before is skipped, so a phone can safely resend
         an op of which it never got the answer. Its items are still returned.
         """
         changed: dict[str, None] = {}
+        products: dict[str, None] = {}
         rejected: list[str] = []
         with self.transaction():
             for raw_op in ops:
@@ -216,8 +231,22 @@ class Database:
                     rejected.append(str(op_id))
                     continue
                 changed.update(dict.fromkeys(self._apply_once(op, user_id)))
-            items = self._items_by_id(changed)
-        return items, rejected
+                if op.get("product_id") and op["size"] is not None:
+                    products[op["product_id"]] = None
+            changes = {
+                "items": self._items_by_id(changed),
+                "products": self._existing_products(products),
+            }
+        return changes, rejected
+
+    def _existing_products(self, ids: Iterable[str]) -> list[dict[str, Any]]:
+        return self.cookbook.products(key for key in ids if self._has_product(key))
+
+    def _has_product(self, product_id: str) -> bool:
+        row = self.conn.execute(
+            "SELECT 1 FROM product WHERE id = ?", (product_id,)
+        ).fetchone()
+        return row is not None
 
     def _apply_once(self, op: dict[str, Any], user_id: str | None) -> list[str]:
         applied = self.conn.execute(
@@ -236,18 +265,37 @@ class Database:
 
     def _apply(self, op: dict[str, Any], item_id: str, user_id: str | None) -> None:
         now = time.time()
+        if op["type"] in ("add", "edit") and op["product_id"] is not None:
+            if not self._has_product(op["product_id"]):
+                op = {**op, "product_id": None, "count": None, "size": None}
+            elif op["size"] is not None:
+                self.cookbook.remember_size(op["product_id"], op["size"])
         if op["type"] == "add":
             self.conn.execute(
                 "INSERT INTO shopping_item "
-                "(id, name, quantity, added_by, added_at, rev) "
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                (item_id, op["name"], op["quantity"], user_id, now, self.next_rev()),
+                "(id, name, quantity, product_id, count, size, added_by, added_at, "
+                "rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                (
+                    item_id,
+                    op["name"],
+                    op["quantity"],
+                    op["product_id"],
+                    op["count"],
+                    op["size"],
+                    user_id,
+                    now,
+                    self.next_rev(),
+                ),
             )
             return
 
         values: dict[str, Any]
         if op["type"] == "edit":
-            values = {key: op[key] for key in ("name", "quantity") if key in op}
+            values = {"name": op["name"]} if "name" in op else {}
+            if "quantity" in op:
+                values |= {key: op[key] for key in ("quantity", "count", "size")}
+            if "name" in op or op["product_id"] is not None:
+                values["product_id"] = op["product_id"]
         elif op["type"] == "check":
             values = {
                 "checked_at": now if op["checked"] else None,
@@ -290,6 +338,9 @@ def _item(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["id"],
         "name": row["name"],
         "quantity": row["quantity"],
+        "product_id": row["product_id"],
+        "count": row["count"],
+        "size": row["size"],
         "added_by": row["added_by"],
         "added_at": row["added_at"],
         "checked": row["checked_at"] is not None,

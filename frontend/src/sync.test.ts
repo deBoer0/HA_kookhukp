@@ -5,11 +5,13 @@ import type { CookbookRows, Item, Op, Recipe } from "./model";
 import { Storage } from "./storage";
 import { Sync } from "./sync";
 
+const NOTHING: CookbookRows = { products: [], recipes: [], meals: [], weekly: [] };
+
 /** A server that applies "add" and "check", behind a connection we can break. */
 class FakeServer {
   items = new Map<string, Item>();
   received: string[] = [];
-  cookbook: CookbookRows = { products: [], recipes: [] };
+  cookbook: CookbookRows = { products: [], recipes: [], meals: [], weekly: [] };
   refuse?: unknown;
   rev = 0;
   mode: "ok" | "silent" | "loses-answer" | "not-loaded" = "ok";
@@ -28,6 +30,9 @@ class FakeServer {
       id,
       name: id,
       quantity: "",
+      product_id: null,
+      count: null,
+      size: null,
       added_by: "u1",
       added_at: this.rev,
       checked: false,
@@ -46,13 +51,12 @@ class FakeServer {
     this.onEvent?.({
       type: "changes",
       items: [this.put(id, values)],
-      products: [],
-      recipes: [],
+      ...NOTHING,
     });
   }
 
   pushRecipes(...recipes: Recipe[]) {
-    this.onEvent?.({ type: "changes", items: [], products: [], recipes });
+    this.onEvent?.({ type: "changes", items: [], ...NOTHING, recipes });
   }
 
   connection = {
@@ -82,7 +86,7 @@ class FakeServer {
       }
       if (type !== "kookhulp/shopping/apply") {
         if (this.refuse) throw this.refuse;
-        return { products: [], recipes: [recipe("soep", 9)] };
+        return { ...NOTHING, recipes: [recipe("soep", 9)] };
       }
       const changed: Item[] = [];
       for (const op of ops) {
@@ -96,7 +100,7 @@ class FakeServer {
       if (this.mode === "loses-answer") {
         return new Promise(() => {});
       }
-      return { items: changed, rejected: [] };
+      return { items: changed, products: [], rejected: [] };
     },
   } as unknown as Connection;
 

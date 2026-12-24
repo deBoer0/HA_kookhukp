@@ -1,9 +1,13 @@
-import type { BaseUnit } from "./amounts";
+import type { BaseUnit, Purchase } from "./amounts";
 
 export interface Item {
   id: string;
   name: string;
   quantity: string;
+  /** Null for something that is not in the list of products. */
+  product_id: string | null;
+  count: number | null;
+  size: number | null;
   added_by: string | null;
   added_at: number;
   checked: boolean;
@@ -17,8 +21,10 @@ export interface Product {
   id: string;
   name: string;
   unit: BaseUnit;
-  /** Other ways to express an amount, such as 1 blik = 400 g. */
+  /** The sizes in which it is sold: 350 g, or with a name: 1 blik = 400 g. */
   units: { name: string; amount: number }[];
+  /** The size that was chosen last. */
+  last_size: number | null;
   aliases: string[];
   /** Ids of products that may take its place in a recipe. */
   substitutes: string[];
@@ -48,9 +54,38 @@ export interface Recipe {
   rev: number;
 }
 
+export type Slot = "breakfast" | "lunch" | "dinner";
+
+export interface Meal {
+  id: string;
+  /** Such as 2026-12-24. */
+  date: string;
+  slot: Slot;
+  /** Without a recipe there is only a name, such as "Uit eten". */
+  recipe_id: string | null;
+  name: string;
+  servings: number;
+  /** Whether its products went to the shopping list. */
+  listed: boolean;
+  removed: boolean;
+  rev: number;
+}
+
+/** A product that is bought every week. */
+export interface Weekly extends Purchase {
+  id: string;
+  product_id: string;
+  /** The day on which it went to the shopping list. */
+  listed_on: string | null;
+  removed: boolean;
+  rev: number;
+}
+
 export interface CookbookRows {
   products: Product[];
   recipes: Recipe[];
+  meals: Meal[];
+  weekly: Weekly[];
 }
 
 export type NewProduct = Pick<Product, "id" | "name" | "unit">;
@@ -68,18 +103,35 @@ export type CookbookRequest =
       type: "kookhulp/product/save";
       key: string;
       base_rev: number;
-      product: Omit<Product, "id" | "removed" | "rev">;
+      product: Omit<Product, "id" | "last_size" | "removed" | "rev">;
       new_products: NewProduct[];
     }
   | {
-      type: "kookhulp/recipe/set_removed" | "kookhulp/product/set_removed";
+      type: "kookhulp/meal/save";
+      key: string;
+      base_rev: number;
+      meal: Omit<Meal, "id" | "listed" | "removed" | "rev">;
+    }
+  | {
+      type: "kookhulp/weekly/save";
+      key: string;
+      base_rev: number;
+      weekly: Omit<Weekly, "id" | "listed_on" | "removed" | "rev">;
+    }
+  | { type: "kookhulp/planning/set_listed"; date: string; meals: string[]; weekly: string[] }
+  | {
+      type: `kookhulp/${"recipe" | "product" | "meal" | "weekly"}/set_removed`;
       key: string;
       removed: boolean;
     };
 
+type ItemPurchase = Pick<Item, "quantity"> &
+  Partial<Pick<Item, "product_id" | "count" | "size">>;
+
 export type Change =
-  | { type: "add"; id: string; name: string; quantity: string }
-  | { type: "edit"; id: string; name?: string; quantity?: string }
+  | ({ type: "add"; id: string; name: string } & ItemPurchase)
+  /** A change of the name also needs the product, and one of the quantity all of it. */
+  | ({ type: "edit"; id: string; name?: string } & Partial<ItemPurchase>)
   | { type: "check"; id: string; checked: boolean }
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] };
@@ -130,6 +182,9 @@ export function applyOps(items: Items, ops: Op[]): Items {
             id: op.id,
             name: op.name,
             quantity: op.quantity,
+            product_id: op.product_id ?? null,
+            count: op.count ?? null,
+            size: op.size ?? null,
             added_by: null,
             added_at: Date.now() / 1000,
             checked: false,
@@ -142,7 +197,12 @@ export function applyOps(items: Items, ops: Op[]): Items {
       case "edit":
         update(op.id, {
           ...(op.name !== undefined && { name: op.name }),
-          ...(op.quantity !== undefined && { quantity: op.quantity }),
+          ...(op.quantity !== undefined && {
+            quantity: op.quantity,
+            count: op.count ?? null,
+            size: op.size ?? null,
+          }),
+          ...((op.name !== undefined || op.product_id) && { product_id: op.product_id ?? null }),
         });
         break;
       case "check":

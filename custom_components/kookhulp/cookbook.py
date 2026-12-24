@@ -5,12 +5,22 @@ Like the rest of the database, everything here blocks and runs in the executor.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import time
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from .validation import ID, NAME
+from .validation import (
+    AMOUNT,
+    ID,
+    NAME,
+    REV,
+    Changes,
+    RefusedError,
+    existing,
+    must_write,
+)
 
 if TYPE_CHECKING:
     from .database import Database
@@ -69,17 +79,25 @@ CREATE TABLE recipe_ingredient (
 CREATE INDEX recipe_ingredient_product ON recipe_ingredient (product_id);
 """
 
-_AMOUNT = vol.All(vol.Any(int, float), vol.Range(min=0, min_included=False, max=1e6))
+# A size without a name, such as 350 g, is a product_unit with an empty name.
+SIZES_SCHEMA = """
+ALTER TABLE product ADD COLUMN last_size REAL;
+"""
+
 _UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
-_REV = vol.All(int, vol.Range(min=0))
 
 _PRODUCT_FIELDS = {
     vol.Required("name"): NAME,
     # Everything about a product is counted in this unit.
     vol.Required("unit"): vol.In(["g", "ml", "stuks"]),
-    # Other ways to express an amount, such as 1 blik = 400 g.
+    # The sizes in which it is sold, such as 350 g, or with a name: 1 blik = 400 g.
     vol.Optional("units", default=list): vol.All(
-        [{vol.Required("name"): _UNIT_NAME, vol.Required("amount"): _AMOUNT}],
+        [
+            {
+                vol.Required("name"): vol.Any("", _UNIT_NAME),
+                vol.Required("amount"): AMOUNT,
+            }
+        ],
         vol.Length(max=20),
     ),
     # Other names for the same product, such as uien for ui.
@@ -96,14 +114,14 @@ _NEW_PRODUCTS = vol.All(
 # base_rev is the version that the user started from, or 0 for something new.
 SAVE_PRODUCT = {
     vol.Required("key"): ID,
-    vol.Required("base_rev"): _REV,
+    vol.Required("base_rev"): REV,
     vol.Required("product"): _PRODUCT_FIELDS,
     # Substitutes that did not exist yet.
     vol.Optional("new_products", default=list): _NEW_PRODUCTS,
 }
 SAVE_RECIPE = {
     vol.Required("key"): ID,
-    vol.Required("base_rev"): _REV,
+    vol.Required("base_rev"): REV,
     vol.Required("recipe"): {
         vol.Required("name"): NAME,
         vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
@@ -114,7 +132,7 @@ SAVE_RECIPE = {
             [
                 {
                     vol.Required("product_id"): ID,
-                    vol.Required("amount"): vol.Any(None, _AMOUNT),
+                    vol.Required("amount"): vol.Any(None, AMOUNT),
                     vol.Required("unit"): vol.Any("", _UNIT_NAME),
                     vol.Required("note"): vol.All(str, vol.Strip, vol.Length(max=200)),
                     vol.Required("optional"): bool,
@@ -126,18 +144,6 @@ SAVE_RECIPE = {
     # Products in the recipe that did not exist yet.
     vol.Optional("new_products", default=list): _NEW_PRODUCTS,
 }
-SET_REMOVED = {vol.Required("key"): ID, vol.Required("removed"): bool}
-
-type Changes = dict[str, list[dict[str, Any]]]
-
-
-class RefusedError(Exception):
-    """A change that cannot be made. The app explains the code to the user."""
-
-    def __init__(self, code: str, message: str) -> None:
-        """Initialize."""
-        super().__init__(message)
-        self.code = code
 
 
 class Cookbook:
@@ -176,7 +182,7 @@ class Cookbook:
                 ],
             }
             current = self._product(product_id)
-            if not self._must_write(current, product, data["base_rev"]):
+            if not must_write(current, product, data["base_rev"]):
                 return {"products": [current], "recipes": []}
             self._check_names(product_id, product)
             self._write_new_products(missing)
@@ -185,7 +191,7 @@ class Cookbook:
             # Only now, because a new substitute can have the same name.
             self._check_names(product_id, product)
             return {
-                "products": self._products([*missing, *restored, product_id]),
+                "products": self.products([*missing, *restored, product_id]),
                 "recipes": [],
             }
 
@@ -193,7 +199,7 @@ class Cookbook:
         """Remove or restore a product."""
         product_id = data["key"]
         with self._db.transaction():
-            product = self._existing(self._product(product_id))
+            product = existing(self._product(product_id))
             if data["removed"]:
                 used = self._db.conn.execute(
                     "SELECT 1 FROM recipe_ingredient JOIN recipe ON recipe.id = "
@@ -206,6 +212,26 @@ class Cookbook:
                 self._check_names(product_id, product)
             self._set_removed("product", product_id, data["removed"])
             return {"products": [self._product(product_id)], "recipes": []}
+
+    def remember_size(self, product_id: str, size: float) -> bool:
+        """Make this the size to suggest next time. Returns if anything changed.
+
+        This runs inside the transaction of a change of the shopping list.
+        """
+        product = self._product(product_id)
+        if product is None or product["last_size"] == size:
+            return False
+        if all(unit["amount"] != size for unit in product["units"]):
+            self._db.conn.execute(
+                "INSERT INTO product_unit SELECT ?, coalesce(max(position) + 1, 0), "
+                "'', ? FROM product_unit WHERE product_id = ?",
+                (product_id, size, product_id),
+            )
+        self._db.conn.execute(
+            "UPDATE product SET last_size = ?, rev = ? WHERE id = ?",
+            (size, self._db.next_rev(), product_id),
+        )
+        return True
 
     def save_recipe(self, data: dict[str, Any], user_id: str | None) -> Changes:
         """Add or replace a recipe, together with its new products."""
@@ -226,7 +252,7 @@ class Cookbook:
             }
 
             current = self._recipe(recipe_id)
-            if not self._must_write(current, recipe, data["base_rev"]):
+            if not must_write(current, recipe, data["base_rev"]):
                 return {"products": [], "recipes": [current]}
 
             self._write_new_products(missing)
@@ -235,7 +261,7 @@ class Cookbook:
             )
             self._write_recipe(recipe_id, recipe, user_id)
             return {
-                "products": self._products([*missing, *restored]),
+                "products": self.products([*missing, *restored]),
                 "recipes": [self._recipe(recipe_id)],
             }
 
@@ -243,7 +269,7 @@ class Cookbook:
         """Remove or restore a recipe."""
         recipe_id = data["key"]
         with self._db.transaction():
-            recipe = self._existing(self._recipe(recipe_id))
+            recipe = existing(self._recipe(recipe_id))
             restored: list[str] = []
             if not data["removed"]:
                 restored = self._restore_products(
@@ -251,7 +277,7 @@ class Cookbook:
                 )
             self._set_removed("recipe", recipe_id, data["removed"])
             return {
-                "products": self._products(restored),
+                "products": self.products(restored),
                 "recipes": [self._recipe(recipe_id)],
             }
 
@@ -289,34 +315,11 @@ class Cookbook:
             if _key(name) in ids_by_name:
                 raise RefusedError("name_taken", f"Another product is called {name}")
 
-    @staticmethod
-    def _must_write(
-        current: dict[str, Any] | None, wanted: dict[str, Any], base_rev: int
-    ) -> bool:
-        """Return False if a phone resends what was saved before."""
-        if current is None:
-            if base_rev:
-                raise RefusedError("not_found", "This does not exist")
-            return True
-        if not current["removed"] and all(
-            current[key] == value for key, value in wanted.items()
-        ):
-            return False
-        if current["rev"] != base_rev:
-            raise RefusedError("conflict", "Someone else changed this")
-        return True
-
-    @staticmethod
-    def _existing(row: dict[str, Any] | None) -> dict[str, Any]:
-        if row is None:
-            raise RefusedError("not_found", "This does not exist")
-        return row
-
     def _restore_products(self, product_ids: Any) -> list[str]:
         """Bring back removed products that a recipe needs."""
         restored = []
         for product_id in dict.fromkeys(product_ids):
-            if self._existing(self._product(product_id))["removed"]:
+            if existing(self._product(product_id))["removed"]:
                 self._set_removed("product", product_id, False)
                 restored.append(product_id)
         return restored
@@ -419,8 +422,9 @@ class Cookbook:
         ).fetchall()
         return [read_one(row["id"]) for row in rows]
 
-    def _products(self, ids: list[str]) -> list[dict[str, Any]]:
-        return [self._existing(self._product(key)) for key in dict.fromkeys(ids)]
+    def products(self, ids: Iterable[str]) -> list[dict[str, Any]]:
+        """Return these products, also if they have been removed."""
+        return [existing(self._product(key)) for key in dict.fromkeys(ids)]
 
     def _product(self, product_id: str) -> dict[str, Any] | None:
         conn = self._db.conn
@@ -448,6 +452,7 @@ class Cookbook:
             "name": row["name"],
             "unit": row["unit"],
             "units": [dict(unit) for unit in units],
+            "last_size": row["last_size"],
             "aliases": [alias["name"] for alias in aliases],
             "substitutes": [other["substitute_id"] for other in substitutes],
             "removed": row["removed_at"] is not None,

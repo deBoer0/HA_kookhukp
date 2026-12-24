@@ -5,6 +5,7 @@ from typing import Any
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import (
     ClientSessionGenerator,
@@ -78,6 +79,8 @@ async def test_change_reaches_other_phone(
         "items": result["items"],
         "products": [],
         "recipes": [],
+        "meals": [],
+        "weekly": [],
     }
     assert event["items"][0]["name"] == "Melk"
 
@@ -113,7 +116,7 @@ async def test_recipe_reaches_other_phone(
     await phone_b.send_json_auto_id(SAVE_RECIPE)
     result = (await phone_b.receive_json())["result"]
     event = (await phone_a.receive_json())["event"]
-    assert event == {"type": "changes", "items": [], **result}
+    assert event == {"type": "changes", **result}
     assert event["recipes"][0]["ingredients"][0]["product_id"] == "ui"
 
     first = await subscribe(phone_b)
@@ -125,6 +128,30 @@ async def test_recipe_reaches_other_phone(
     changed = {**SAVE_RECIPE["recipe"], "name": "Andere soep"}
     await phone_b.send_json_auto_id({**SAVE_RECIPE, "recipe": changed})
     assert (await phone_b.receive_json())["error"]["code"] == "conflict"
+
+
+async def test_meal_reaches_other_phone(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A planned meal is shared, and a wrong date is refused."""
+    phone_a = await hass_ws_client(hass)
+    phone_b = await hass_ws_client(hass)
+    await subscribe(phone_a)
+    meal = {
+        "date": dt_util.now().date().isoformat(),
+        "slot": "dinner",
+        "recipe_id": None,
+        "name": "Uit eten",
+        "servings": 2,
+    }
+    message = {"type": "kookhulp/meal/save", "key": "m", "base_rev": 0, "meal": meal}
+    await phone_b.send_json_auto_id(message)
+    assert (await phone_b.receive_json())["success"]
+    assert (await phone_a.receive_json())["event"]["meals"][0]["name"] == "Uit eten"
+    assert len((await subscribe(phone_b))["meals"]) == 1
+
+    await phone_b.send_json_auto_id({**message, "meal": {**meal, "date": "morgen"}})
+    assert (await phone_b.receive_json())["error"]["code"] == "invalid_format"
 
 
 async def test_not_loaded(

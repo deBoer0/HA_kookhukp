@@ -1,0 +1,99 @@
+import { expect, test } from "vitest";
+import type { BaseUnit } from "./amounts";
+import { byId, type Ingredient, type Meal, type Product, type Recipe } from "./model";
+import { collectNeeds, formatNeed, suggestPurchase } from "./needs";
+
+const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number | null = null) =>
+  ({
+    id,
+    name: id,
+    unit,
+    units: sizes.map((amount) => ({ name: "", amount })),
+    last_size: last,
+    aliases: [],
+    substitutes: [],
+    removed: false,
+    rev: 1,
+  }) satisfies Product;
+
+const line = (product_id: string, amount: number | null, unit = "g", optional = false) =>
+  ({ product_id, amount, unit, note: "", optional }) satisfies Ingredient;
+
+const recipe = (id: string, ingredients: Ingredient[]) =>
+  ({
+    id,
+    name: id,
+    servings: 4,
+    minutes: null,
+    method: "",
+    source: "",
+    ingredients,
+    added_by: null,
+    changed_by: null,
+    removed: false,
+    rev: 1,
+  }) satisfies Recipe;
+
+const meal = (recipe_id: string | null, servings = 4) =>
+  ({
+    id: `${recipe_id}${servings}`,
+    date: "2026-12-24",
+    slot: "dinner",
+    recipe_id,
+    name: "",
+    servings,
+    listed: false,
+    removed: false,
+    rev: 1,
+  }) satisfies Meal;
+
+const buy = (products: Product[], recipes: Recipe[], meals: Meal[]) =>
+  collectNeeds(meals, byId(recipes), byId(products)).map((need) => ({
+    text: formatNeed(need),
+    buy: suggestPurchase(need).quantity,
+    meals: need.meals,
+    likely: need.likely,
+  }));
+
+test("adds up the meals and rounds up to whole packs", () => {
+  const pasta = [product("pasta", "g", [500])];
+  const recipes = [recipe("a", [line("pasta", 0.5, "kg")]), recipe("b", [line("pasta", 300)])];
+  expect(buy(pasta, recipes, [meal("a"), meal("b", 2), meal(null)])).toEqual([
+    { text: "650 g", buy: "2 × 500 g", meals: ["a", "b"], likely: true },
+  ]);
+  // Exactly one pack, in spite of thirds that cannot be stored exactly.
+  const third = [recipe("a", [line("pasta", 500 / 3)])];
+  expect(buy(pasta, third, [meal("a"), meal("a"), meal("a")])[0]?.buy).toBe("500 g");
+});
+
+test("prefers the size that was chosen last", () => {
+  const recipes = [recipe("saus", [line("pindakaas", 200)])];
+  const sizes = [product("pindakaas", "g", [350, 600], 600)];
+  expect(buy(sizes, recipes, [meal("saus")])[0]?.buy).toBe("600 g");
+});
+
+test("without a known size it tells how much is needed", () => {
+  const recipes = [recipe("a", [line("gehakt", 500), line("ui", 1, "stuks")])];
+  const products = [product("gehakt", "g"), product("ui", "stuks")];
+  expect(buy(products, recipes, [meal("a", 6)]).map((row) => row.buy)).toEqual(["750 g", "2"]);
+});
+
+test("a package without a size counts as one of the usual size", () => {
+  const recipes = [recipe("a", [line("tomaat", 2, "blik")])];
+  expect(buy([product("tomaat", "g", [400])], recipes, [meal("a")])[0]?.buy).toBe("2 × 400 g");
+  expect(buy([product("tomaat", "g")], recipes, [meal("a")])[0]?.buy).toBe("2");
+  const named = { ...product("tomaat", "g"), units: [{ name: "blik", amount: 400 }] };
+  expect(buy([named], recipes, [meal("a")])[0]).toMatchObject({ text: "800 g", buy: "2 × 400 g" });
+});
+
+test("does not expect you to buy a pinch of salt or what may be left out", () => {
+  const recipes = [
+    recipe("a", [line("zout", null, ""), line("kaas", 50, "g", true), line("knoflook", 2, "teen")]),
+  ];
+  const products = [product("zout", "g"), product("kaas", "g"), product("knoflook", "stuks")];
+  expect(buy(products, recipes, [meal("a")])).toEqual([
+    { text: "", buy: "", meals: ["a"], likely: false },
+    { text: "50 g", buy: "50 g", meals: ["a"], likely: false },
+    { text: "2 tenen", buy: "", meals: ["a"], likely: true },
+  ]);
+});

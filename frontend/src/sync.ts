@@ -8,11 +8,11 @@ import {
   type CookbookRows,
   type Item,
   type Items,
+  type Meal,
   mergeRows,
   newId,
   type Op,
-  type Product,
-  type Recipe,
+  type Slot,
 } from "./model";
 import type { Storage } from "./storage";
 
@@ -58,6 +58,26 @@ interface Options {
 
 const BATCH_SIZE = 200;
 
+type RowMaps = {
+  [Kind in keyof CookbookRows]: ReadonlyMap<string, CookbookRows[Kind][number]>;
+};
+
+/** A phone can still have saved less kinds than there are now. */
+const toMaps = (rows: Partial<CookbookRows>): RowMaps => ({
+  products: byId(rows.products ?? []),
+  recipes: byId(rows.recipes ?? []),
+  meals: byId(rows.meals ?? []),
+  weekly: byId(rows.weekly ?? []),
+});
+
+const existing = <T extends { removed: boolean }>(rows: ReadonlyMap<string, T>): T[] =>
+  [...rows.values()].filter((row) => !row.removed);
+
+const SLOTS: Slot[] = ["breakfast", "lunch", "dinner"];
+
+const byMoment = (a: Meal, b: Meal) =>
+  a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot);
+
 /**
  * Keeps the list on this phone equal to the one on the server.
  *
@@ -67,8 +87,8 @@ const BATCH_SIZE = 200;
  */
 export class Sync {
   private server: Items = new Map();
-  private products: ReadonlyMap<string, Product> = new Map();
-  private recipes: ReadonlyMap<string, Recipe> = new Map();
+  /** Also what has been removed, unlike the cookbook that we show. */
+  private rows: RowMaps = toMaps({});
   private cookbook: CookbookRows | null = null;
   private outbox: Op[] = [];
   private users: Record<string, string> = {};
@@ -122,8 +142,7 @@ export class Sync {
         this.lastSync = cached.lastSync;
       }
       if (cookbook) {
-        this.products = byId(cookbook.products);
-        this.recipes = byId(cookbook.recipes);
+        this.rows = toMaps(cookbook);
         this.cookbookChanged();
       }
       this.outbox = [...outbox, ...this.outbox];
@@ -150,7 +169,7 @@ export class Sync {
   }
 
   /**
-   * Save or remove a product or recipe on the server. This does not wait for a
+   * Save or remove something other than an item of the list. This does not wait for a
    * connection, because two versions of a whole recipe cannot be combined.
    */
   async request(message: CookbookRequest): Promise<void> {
@@ -176,9 +195,14 @@ export class Sync {
   }
 
   private mergeCookbook(changed: CookbookRows): void {
-    if (changed.products.length || changed.recipes.length) {
-      this.products = mergeRows(this.products, changed.products);
-      this.recipes = mergeRows(this.recipes, changed.recipes);
+    const { products, recipes, meals, weekly } = changed;
+    if (products.length || recipes.length || meals.length || weekly.length) {
+      this.rows = {
+        products: mergeRows(this.rows.products, products),
+        recipes: mergeRows(this.rows.recipes, recipes),
+        meals: mergeRows(this.rows.meals, meals),
+        weekly: mergeRows(this.rows.weekly, weekly),
+      };
       this.saveCookbook();
     }
   }
@@ -190,8 +214,10 @@ export class Sync {
 
   private cookbookChanged(): void {
     this.cookbook = {
-      products: [...this.products.values()].filter((row) => !row.removed).sort(byName),
-      recipes: [...this.recipes.values()].filter((row) => !row.removed).sort(byName),
+      products: existing(this.rows.products).sort(byName),
+      recipes: existing(this.rows.recipes).sort(byName),
+      meals: existing(this.rows.meals).sort(byMoment),
+      weekly: existing(this.rows.weekly),
     };
   }
 
@@ -263,8 +289,7 @@ export class Sync {
   private receive(event: ServerEvent): void {
     if (event.type === "list") {
       this.server = byId(event.items);
-      this.products = byId(event.products);
-      this.recipes = byId(event.recipes);
+      this.rows = toMaps(event);
       this.saveCookbook();
       this.users = event.users;
       this.status = "online";
@@ -286,12 +311,15 @@ export class Sync {
       while (this.connection && this.status === "online" && this.outbox.length) {
         const batch = this.outbox.slice(0, BATCH_SIZE);
         const result = await this.withTimeout(
-          this.connection.sendMessagePromise<{ items: Item[]; rejected: string[] }>({
+          this.connection.sendMessagePromise<
+            Pick<CookbookRows, "products"> & { items: Item[]; rejected: string[] }
+          >({
             type: "kookhulp/shopping/apply",
             ops: batch,
           }),
         );
         this.server = mergeRows(this.server, result.items);
+        this.mergeCookbook({ products: result.products, recipes: [], meals: [], weekly: [] });
         const sent = new Set(batch.map((op) => op.op_id));
         this.outbox = this.outbox.filter((op) => !sent.has(op.op_id));
         if (result.rejected.length) {

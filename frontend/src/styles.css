@@ -260,10 +260,12 @@
   position: sticky;
   z-index: 1;
   top: 0;
-  display: flex;
-  gap: 8px;
   padding: 8px 0 12px;
   background: var(--ground);
+}
+
+.app .add .chips {
+  margin-bottom: 0;
 }
 
 .app .name {
@@ -478,7 +480,8 @@
   background: var(--done);
 }
 
-.app .checked .box {
+.app .checked .box,
+.app .ticked .box {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
@@ -564,6 +567,57 @@
   background: var(--surface);
 }
 
+.app .chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.app .new-size {
+  display: flex;
+  gap: 8px;
+}
+
+.app .new-size input {
+  width: 120px;
+}
+
+.app .fixed {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+
+.app .week {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.app .day .section-head {
+  margin-top: 8px;
+}
+
+.app .day h3 {
+  margin: 0;
+}
+
+.app .day .section-head .icon {
+  color: var(--accent);
+}
+
+.app .past h3 {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.app .chosen-dish {
+  margin-top: 20px;
+}
+
+.app .choices {
+  margin-top: 8px;
+}
+
 .app .chosen {
   display: flex;
   align-items: center;
@@ -594,6 +648,10 @@
 
 .app .actions .danger {
   margin-right: auto;
+}
+
+.app .actions .push:first-child {
+  margin-left: auto;
 }
 
 .app .section-head {

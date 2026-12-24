@@ -7,13 +7,9 @@ from typing import Any
 import pytest
 import voluptuous as vol
 
-from custom_components.kookhulp.cookbook import (
-    SAVE_PRODUCT,
-    SAVE_RECIPE,
-    Cookbook,
-    RefusedError,
-)
+from custom_components.kookhulp.cookbook import SAVE_PRODUCT, SAVE_RECIPE, Cookbook
 from custom_components.kookhulp.database import Database
+from custom_components.kookhulp.validation import RefusedError
 
 
 @pytest.fixture
