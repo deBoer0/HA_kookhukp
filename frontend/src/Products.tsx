@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type BaseUnit, formatExact, parseAmount, unitName } from "./amounts";
+import { type BaseUnit, baseUnitFor, formatSize, parseSize, unitName } from "./amounts";
 import { Field, Names, SaveButton, suggest } from "./fields";
 import {
   type CookbookRequest,
@@ -135,14 +135,15 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
   }
   const units: Product["units"] = [];
   for (const unit of form.units) {
-    const amount = parseAmount(unit.amount);
+    const amount = parseSize(unit.amount, form.unit);
     if (!unit.name.trim() && !unit.amount.trim()) {
       continue;
     }
-    if (!unit.name.trim() || amount === null) {
-      return "Vul bij elke verpakking een naam en een hoeveelheid in.";
+    if (amount === null) {
+      const example = { g: "350 g of 1,5 kg", ml: "750 ml of 1,5 l", stuks: "10 stuks" }[form.unit];
+      return `Vul bij elke maat in hoeveel erin zit, zoals ${example}. Klopt dat niet, kies dan iets anders bij “Tellen in”.`;
     }
-    units.push({ name: unitName(unit.name), amount });
+    units.push({ name: unit.name.trim() && unitName(unit.name), amount });
   }
   const newProducts: NewProduct[] = [];
   const substitutes = form.substitutes.map((name) => {
@@ -173,7 +174,7 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
     units: (product?.units ?? []).map((unit) => ({
       key: newId(),
       name: unit.name,
-      amount: formatExact(unit.amount),
+      amount: formatSize(unit.amount, product!.unit),
     })),
     aliases: product?.aliases ?? [],
     substitutes: (product?.substitutes ?? []).flatMap(
@@ -316,35 +317,42 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
           )}
         </Field>
 
-        <h3>Verpakkingen</h3>
-        <p className="hint">Zo weet de app later hoeveel er in een blik of pak zit.</p>
+        <h3>Maten</h3>
+        <p className="hint">
+          In welke maten koop je het? Een naam is alleen nodig als een recept die gebruikt, zoals 1
+          blik.
+        </p>
         {form.units.map((unit) => (
           <div key={unit.key} className="fields unit">
-            <span>1</span>
             <input
               className="name"
-              aria-label="Verpakking"
-              placeholder="blik"
+              aria-label="Inhoud"
+              placeholder={{ g: "350 g", ml: "1,5 l", stuks: "10 stuks" }[form.unit]}
+              value={unit.amount}
+              maxLength={20}
+              autoComplete="off"
+              onChange={(event) => setUnit(unit.key, { amount: event.target.value })}
+              onBlur={() => {
+                // The first size of a new product tells in what it is counted.
+                const unitTyped = baseUnitFor(/[a-z]+$/i.exec(unit.amount.trim())?.[0] ?? "");
+                if (!product && form.units.length === 1 && unitTyped !== "stuks") {
+                  change({ unit: unitTyped });
+                }
+              }}
+            />
+            <input
+              className="name"
+              aria-label="Naam van de maat"
+              placeholder="Naam (mag leeg)"
               value={unit.name}
               maxLength={30}
               autoComplete="off"
               onChange={(event) => setUnit(unit.key, { name: event.target.value })}
             />
-            <span>=</span>
-            <input
-              className="quantity"
-              aria-label="Inhoud"
-              placeholder="400"
-              inputMode="decimal"
-              value={unit.amount}
-              maxLength={20}
-              onChange={(event) => setUnit(unit.key, { amount: event.target.value })}
-            />
-            <span>{form.unit}</span>
             <button
               type="button"
               className="icon"
-              aria-label="Verpakking weghalen"
+              aria-label="Maat weghalen"
               onClick={() =>
                 change({ units: form.units.filter((other) => other.key !== unit.key) })
               }
@@ -360,7 +368,7 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
             change({ units: [...form.units, { key: newId(), name: "", amount: "" }] })
           }
         >
-          Verpakking toevoegen
+          Maat toevoegen
         </button>
 
         {usedIn.length > 0 && (

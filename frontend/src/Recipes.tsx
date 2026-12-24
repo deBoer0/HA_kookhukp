@@ -118,12 +118,18 @@ export function LinkRow({ title, details, onClick }: LinkRowProps) {
   );
 }
 
-const servings = (count: number) => (count === 1 ? "1 portie" : `${count} porties`);
+export const servings = (count: number) => (count === 1 ? "1 portie" : `${count} porties`);
 
-export function RecipePage({ id }: { id: string }) {
+interface RecipePageProps {
+  id: string;
+  /** For how many it is planned. */
+  servings?: number;
+}
+
+export function RecipePage({ id, servings: planned }: RecipePageProps) {
   const { state, sync, showToast, navigate, back } = useShell();
   const recipe = state.cookbook?.recipes.find((row) => row.id === id);
-  const [wanted, setWanted] = useState<number | null>(null);
+  const [wanted, setWanted] = useState<number | null>(planned ?? null);
   const [busy, setBusy] = useState(false);
 
   if (!state.cookbook || !recipe) {
@@ -190,27 +196,7 @@ export function RecipePage({ id }: { id: string }) {
 
         <div className="section-head">
           <h2>Ingrediënten</h2>
-          <div className="stepper" role="group" aria-label="Aantal porties">
-            <button
-              type="button"
-              className="icon"
-              aria-label="Eén portie minder"
-              disabled={count <= 1}
-              onClick={() => setWanted(count - 1)}
-            >
-              <Icon path={icons.remove} />
-            </button>
-            <output>{servings(count)}</output>
-            <button
-              type="button"
-              className="icon"
-              aria-label="Eén portie meer"
-              disabled={count >= 100}
-              onClick={() => setWanted(count + 1)}
-            >
-              <Icon path={icons.add} />
-            </button>
-          </div>
+          <Stepper value={count} onChange={setWanted} />
         </div>
         {count !== recipe.servings && (
           <p className="scaled">
@@ -221,6 +207,14 @@ export function RecipePage({ id }: { id: string }) {
           </p>
         )}
         <Ingredients recipe={recipe} cookbook={state.cookbook} factor={count / recipe.servings} />
+
+        <button
+          type="button"
+          className="secondary spaced"
+          onClick={() => navigate({ page: "edit-meal", recipe: id })}
+        >
+          In de planning zetten
+        </button>
 
         <h2 className="spaced">Bereiding</h2>
         {steps.length === 0 && <p className="hint">Er is geen bereiding ingevuld.</p>}
@@ -243,6 +237,38 @@ export function RecipePage({ id }: { id: string }) {
         </button>
       </main>
     </>
+  );
+}
+
+interface StepperProps {
+  value: number;
+  onChange: (value: number) => void;
+}
+
+/** Choose a number of servings. */
+export function Stepper({ value, onChange }: StepperProps) {
+  return (
+    <div className="stepper" role="group" aria-label="Aantal porties">
+      <button
+        type="button"
+        className="icon"
+        aria-label="Eén portie minder"
+        disabled={value <= 1}
+        onClick={() => onChange(value - 1)}
+      >
+        <Icon path={icons.remove} />
+      </button>
+      <output>{servings(value)}</output>
+      <button
+        type="button"
+        className="icon"
+        aria-label="Eén portie meer"
+        disabled={value >= 100}
+        onClick={() => onChange(value + 1)}
+      >
+        <Icon path={icons.add} />
+      </button>
+    </div>
   );
 }
 

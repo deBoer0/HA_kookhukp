@@ -1,5 +1,14 @@
 import { expect, test } from "vitest";
-import { formatAmount, parseAmount, parseLine } from "./amounts";
+import {
+  addPurchases,
+  type BaseUnit,
+  formatAmount,
+  parseAmount,
+  parseLine,
+  parsePurchase,
+  parseSize,
+  purchase,
+} from "./amounts";
 
 test.each([
   ["2", 2],
@@ -62,3 +71,42 @@ test.each([
 ])("shows %s %s times %s as %s", (amount, unit, factor, text) =>
   expect(formatAmount(amount, unit, factor)).toBe(text),
 );
+
+test.each<[string, BaseUnit, number | null]>([
+  ["350", "g", 350],
+  ["1,5 kg", "g", 1500],
+  ["1.5l", "ml", 1500],
+  ["75 cl", "ml", 750],
+  ["10 stuks", "stuks", 10],
+  ["2 l", "stuks", null],
+  ["groot", "g", null],
+])("reads size %s in %s", (text, unit, size) => expect(parseSize(text, unit)).toBe(size));
+
+const PEANUT_BUTTER = { unit: "g" as const, units: [{ name: "", amount: 350 }] };
+const EGGS = { unit: "stuks" as const, units: [{ name: "", amount: 10 }] };
+
+test.each([
+  ["", 350, PEANUT_BUTTER, "350 g", 1, 350],
+  ["2", 350, PEANUT_BUTTER, "2 × 350 g", 2, 350],
+  ["2", null, PEANUT_BUTTER, "2", 2, null],
+  ["600 g", 350, PEANUT_BUTTER, "600 g", 1, 600],
+  ["600", 350, PEANUT_BUTTER, "600 g", 1, 600],
+  ["3 x 1,5 kg", 350, PEANUT_BUTTER, "3 × 1,5 kg", 3, 1500],
+  ["een pot", 350, PEANUT_BUTTER, "een pot", null, null],
+  ["2 x groot", 350, PEANUT_BUTTER, "2 x groot", null, null],
+  ["10 stuks", null, EGGS, "10 stuks", 1, 10],
+  ["4 stuks", 10, EGGS, "4", 4, null],
+  ["2", 10, EGGS, "2 × 10 stuks", 2, 10],
+  ["2 pakken", 350, undefined, "2 pakken", null, null],
+])("reads quantity %s with size %s", (text, chosen, product, quantity, count, size) =>
+  expect(parsePurchase(text, chosen, product)).toEqual({ quantity, count, size }),
+);
+
+test("buys both", () => {
+  const pot = purchase(1, 350, "g");
+  const none = { quantity: "", count: null, size: null };
+  expect(addPurchases(pot, purchase(2, 350, "g"), "g")).toEqual(purchase(3, 350, "g"));
+  expect(addPurchases(pot, purchase(1, 600, "g"), "g").quantity).toBe("350 g + 600 g");
+  expect(addPurchases(pot, none, "g")).toEqual(pot);
+  expect(addPurchases(none, pot, "g")).toEqual(pot);
+});

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { EditMeal, MakeList, Planning } from "./Planning";
 import { EditProduct, Products } from "./Products";
 import { EditRecipe } from "./RecipeForm";
 import { RecipePage, Recipes } from "./Recipes";
 import { Shopping } from "./Shopping";
 import { Icon, icons, type Shell, ShellContext, type Toast, type View } from "./shell";
 import type { Sync } from "./sync";
+import { WeeklyProducts } from "./WeeklyProducts";
 
 interface Props {
   sync: Sync;
@@ -28,7 +30,9 @@ export function App({ sync, onLogin, onMenu }: Props) {
     () => ({ sync, state, showToast: setToast, navigate, back, onMenu }),
     [sync, state, navigate, back, onMenu],
   );
-  const inCookbook = view.page !== "shopping";
+  const tab = tabOf(view);
+  // Going from tab to tab does not make the way back longer.
+  const atTab = ["shopping", "planning", "recipes"].includes(view.page);
   const hasData = state.pending > 0 || state.items.length > 0 || state.cookbook !== null;
 
   return (
@@ -69,14 +73,20 @@ export function App({ sync, onLogin, onMenu }: Props) {
             <Tab
               label="Boodschappen"
               icon={icons.cart}
-              active={!inCookbook}
-              onClick={() => navigate({ page: "shopping" }, view.page === "recipes")}
+              active={tab === "shopping"}
+              onClick={() => navigate({ page: "shopping" }, atTab)}
+            />
+            <Tab
+              label="Planning"
+              icon={icons.calendar}
+              active={tab === "planning"}
+              onClick={() => navigate({ page: "planning" }, atTab)}
             />
             <Tab
               label="Recepten"
               icon={icons.recipes}
-              active={inCookbook}
-              onClick={() => navigate({ page: "recipes" }, view.page === "shopping")}
+              active={tab === "recipes"}
+              onClick={() => navigate({ page: "recipes" }, atTab)}
             />
           </nav>
         )}
@@ -102,6 +112,13 @@ export function App({ sync, onLogin, onMenu }: Props) {
   );
 }
 
+function tabOf({ page }: View): "shopping" | "planning" | "recipes" {
+  if (page === "shopping") {
+    return "shopping";
+  }
+  return ["planning", "weekly", "make-list", "edit-meal"].includes(page) ? "planning" : "recipes";
+}
+
 function Page({ view }: { view: View }) {
   switch (view.page) {
     case "shopping":
@@ -111,7 +128,15 @@ function Page({ view }: { view: View }) {
     case "products":
       return <Products />;
     case "recipe":
-      return <RecipePage key={view.id} id={view.id} />;
+      return <RecipePage key={view.id} id={view.id} servings={view.servings} />;
+    case "planning":
+      return <Planning week={view.week} />;
+    case "weekly":
+      return <WeeklyProducts />;
+    case "make-list":
+      return <MakeList />;
+    case "edit-meal":
+      return <EditMeal key={view.id} id={view.id} date={view.date} recipe={view.recipe} />;
     case "edit-recipe":
       return <EditRecipe key={view.id} id={view.id} />;
     case "edit-product":

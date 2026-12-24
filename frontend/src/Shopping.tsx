@@ -1,17 +1,20 @@
-import { type FormEvent, useRef, useState } from "react";
-import { type Item, newId, sameName } from "./model";
+import { useState } from "react";
+import type { Purchase } from "./amounts";
+import { type Item, newId, type Product } from "./model";
+import { AddPurchase, EditPurchase, findItem, pick } from "./purchase";
 import { Header, Icon, icons, useShell } from "./shell";
 
 export function Shopping() {
   const { state, sync, showToast } = useShell();
   const [editing, setEditing] = useState<string | null>(null);
 
+  const products = state.cookbook?.products ?? [];
   const open = state.items.filter((item) => !item.checked);
   const checked = state.items.filter((item) => item.checked);
 
   /** Returns whether the fields can be emptied. */
-  const add = (name: string, quantity: string): boolean => {
-    const existing = state.items.find((item) => sameName(item.name, name));
+  const add = (name: string, purchase: Purchase, product: Product | undefined): boolean => {
+    const existing = findItem(state.items, name, product);
     if (existing && !existing.checked) {
       const amount = existing.quantity && ` (${existing.quantity})`;
       showToast({ text: `${existing.name} staat al op de lijst${amount}.` });
@@ -19,11 +22,9 @@ export function Shopping() {
     }
     if (existing) {
       sync.change({ type: "check", id: existing.id, checked: false });
-      if (existing.quantity !== quantity) {
-        sync.change({ type: "edit", id: existing.id, quantity });
-      }
+      sync.change({ type: "edit", id: existing.id, product_id: product?.id, ...purchase });
     } else {
-      sync.change({ type: "add", id: newId(), name, quantity });
+      sync.change({ type: "add", id: newId(), name, product_id: product?.id, ...purchase });
     }
     return true;
   };
@@ -36,17 +37,21 @@ export function Shopping() {
 
   const row = (item: Item) =>
     editing === item.id ? (
-      <EditRow
+      <EditPurchase
         key={item.id}
-        item={item}
-        onSave={(name, quantity) => {
+        products={products}
+        name={item.name}
+        purchase={pick(item)}
+        onSave={(name, purchase, product) => {
           setEditing(null);
+          // Only what changed, so a change of the other phone survives.
           const changes = {
             ...(name !== item.name && { name }),
-            ...(quantity !== item.quantity && { quantity }),
+            ...((purchase.quantity !== item.quantity || purchase.count !== item.count) &&
+              purchase),
           };
           if (Object.keys(changes).length) {
-            sync.change({ type: "edit", id: item.id, ...changes });
+            sync.change({ type: "edit", id: item.id, product_id: product?.id, ...changes });
           }
         }}
         onRemove={() => {
@@ -69,7 +74,7 @@ export function Shopping() {
     <>
       <Header title="Boodschappen" />
       <main>
-      <AddForm onAdd={add} />
+      <AddPurchase products={products} placeholder="Wat heb je nodig?" onAdd={add} />
   
         {state.loaded && state.items.length === 0 && state.status !== "login" && (
           <p className="empty">
@@ -110,50 +115,6 @@ export function Shopping() {
   );
 }
 
-function AddForm({ onAdd }: { onAdd: (name: string, quantity: string) => boolean }) {
-  const [name, setName] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const nameInput = useRef<HTMLInputElement>(null);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (name.trim() && onAdd(name.trim(), quantity.trim())) {
-      setName("");
-      setQuantity("");
-    }
-    nameInput.current?.focus();
-  };
-
-  return (
-    <form className="add" onSubmit={submit}>
-      <input
-        ref={nameInput}
-        className="name"
-        aria-label="Product"
-        placeholder="Wat heb je nodig?"
-        value={name}
-        maxLength={200}
-        enterKeyHint="done"
-        autoComplete="off"
-        onChange={(event) => setName(event.target.value)}
-      />
-      <input
-        className="quantity"
-        aria-label="Hoeveelheid"
-        placeholder="Aantal"
-        value={quantity}
-        maxLength={100}
-        enterKeyHint="done"
-        autoComplete="off"
-        onChange={(event) => setQuantity(event.target.value)}
-      />
-      <button type="submit" className="primary" aria-label="Toevoegen">
-        <Icon path={icons.add} />
-      </button>
-    </form>
-  );
-}
-
 interface RowProps {
   item: Item;
   users: Record<string, string>;
@@ -175,7 +136,7 @@ function Row({ item, users, onToggle, onEdit }: RowProps) {
         onClick={onToggle}
       >
         <span className="box">
-          {item.checked && <Icon path="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" />}
+          {item.checked && <Icon path={icons.check} />}
         </span>
         <span className="label">
           <span className="product">{item.name}</span>
@@ -186,60 +147,6 @@ function Row({ item, users, onToggle, onEdit }: RowProps) {
       <button type="button" className="icon" aria-label={`${item.name} wijzigen`} onClick={onEdit}>
         <Icon path={icons.edit} />
       </button>
-    </li>
-  );
-}
-
-interface EditRowProps {
-  item: Item;
-  onSave: (name: string, quantity: string) => void;
-  onRemove: () => void;
-  onCancel: () => void;
-}
-
-function EditRow({ item, onSave, onRemove, onCancel }: EditRowProps) {
-  const [name, setName] = useState(item.name);
-  const [quantity, setQuantity] = useState(item.quantity);
-  return (
-    <li className="editing">
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (name.trim()) {
-            onSave(name.trim(), quantity.trim());
-          }
-        }}
-      >
-        <div className="fields">
-          <input
-            className="name"
-            aria-label="Naam wijzigen"
-            value={name}
-            maxLength={200}
-            autoFocus
-            onChange={(event) => setName(event.target.value)}
-          />
-          <input
-            className="quantity"
-            aria-label="Hoeveelheid wijzigen"
-            placeholder="Aantal"
-            value={quantity}
-            maxLength={100}
-            onChange={(event) => setQuantity(event.target.value)}
-          />
-        </div>
-        <div className="actions">
-          <button type="button" className="text danger" onClick={onRemove}>
-            Verwijderen
-          </button>
-          <button type="button" className="text" onClick={onCancel}>
-            Annuleren
-          </button>
-          <button type="submit" className="primary">
-            Opslaan
-          </button>
-        </div>
-      </form>
     </li>
   );
 }

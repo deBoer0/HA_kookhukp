@@ -1,10 +1,12 @@
 # Kookhulp
 
-Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst en eigen recepten. Weekplanning en voorraad volgen later.
+Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen recepten en een weekplanning. Voorraad volgt later.
 
 - Wijzigingen verschijnen direct op de andere telefoon.
 - Zonder bereik kun je de lijst openen, aanvullen en afvinken. De telefoon verstuurt dat zodra er weer verbinding is en de app openstaat.
-- Recepten reken je om naar een ander aantal porties. Zonder bereik kun je ze lezen; opslaan heeft verbinding nodig, zodat er geen twee versies van een recept ontstaan.
+- Recepten reken je om naar een ander aantal porties. Recepten en planning kun je zonder bereik lezen; opslaan heeft verbinding nodig, zodat er geen twee versies van een recept ontstaan.
+- In de planning kies je per dag wat jullie eten, met een recept of alleen een naam. “Lijst maken” zet wat daarvoor nodig is op de boodschappenlijst, samen met wat jullie elke week kopen.
+- Een product kan maten hebben, zoals 350 g en 600 g. De laatst gekozen maat staat de volgende keer klaar.
 - Een product kan andere namen hebben (uien is ook ui) en vervangers (rode ui mag in plaats van ui).
 - Iedereen logt in met het eigen Home Assistant-account.
 

@@ -9,15 +9,46 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
 from .const import DOMAIN, SIGNAL_CHANGED
-from .cookbook import (
-    SAVE_PRODUCT,
-    SAVE_RECIPE,
-    SET_REMOVED,
-    Changes,
-    Cookbook,
-    RefusedError,
-)
+from .cookbook import SAVE_PRODUCT, SAVE_RECIPE
+from .database import Database
+from .planning import SAVE_MEAL, SAVE_WEEKLY, SET_LISTED
 from .store import Store
+from .validation import SET_REMOVED, Changes, RefusedError
+
+type Change = Callable[[Database, dict[str, Any], str | None], Changes]
+
+# These need a connection, unlike changes of the shopping list.
+_CHANGES: list[tuple[str, dict[Any, Any], Change]] = [
+    ("product/save", SAVE_PRODUCT, lambda db, *args: db.cookbook.save_product(*args)),
+    (
+        "product/set_removed",
+        SET_REMOVED,
+        lambda db, *args: db.cookbook.set_product_removed(*args),
+    ),
+    ("recipe/save", SAVE_RECIPE, lambda db, *args: db.cookbook.save_recipe(*args)),
+    (
+        "recipe/set_removed",
+        SET_REMOVED,
+        lambda db, *args: db.cookbook.set_recipe_removed(*args),
+    ),
+    ("meal/save", SAVE_MEAL, lambda db, *args: db.planning.save_meal(*args)),
+    (
+        "meal/set_removed",
+        SET_REMOVED,
+        lambda db, *args: db.planning.set_meal_removed(*args),
+    ),
+    ("weekly/save", SAVE_WEEKLY, lambda db, *args: db.planning.save_weekly(*args)),
+    (
+        "weekly/set_removed",
+        SET_REMOVED,
+        lambda db, *args: db.planning.set_weekly_removed(*args),
+    ),
+    (
+        "planning/set_listed",
+        SET_LISTED,
+        lambda db, *args: db.planning.set_listed(*args),
+    ),
+]
 
 
 @callback
@@ -25,13 +56,8 @@ def async_register(hass: HomeAssistant) -> None:
     """Register the commands."""
     websocket_api.async_register_command(hass, ws_shopping_subscribe)
     websocket_api.async_register_command(hass, ws_shopping_apply)
-    for command, schema, change in (
-        ("product/save", SAVE_PRODUCT, Cookbook.save_product),
-        ("product/set_removed", SET_REMOVED, Cookbook.set_product_removed),
-        ("recipe/save", SAVE_RECIPE, Cookbook.save_recipe),
-        ("recipe/set_removed", SET_REMOVED, Cookbook.set_recipe_removed),
-    ):
-        _register_cookbook_command(hass, command, schema, change)
+    for command, schema, change in _CHANGES:
+        _register_change(hass, command, schema, change)
 
 
 def _get_store(
@@ -44,6 +70,12 @@ def _get_store(
         return None
     store: Store = entries[0].runtime_data
     return store
+
+
+def _all_kinds(changes: Changes) -> Changes:
+    """Fill in the kinds without a change, so the app does not have to check."""
+    kinds = ("items", "products", "recipes", "meals", "weekly")
+    return {kind: changes.get(kind, []) for kind in kinds}
 
 
 async def _async_user_names(hass: HomeAssistant) -> dict[str, str]:
@@ -62,7 +94,7 @@ async def ws_shopping_subscribe(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Send the shopping list, products and recipes, followed by every change.
+    """Send everything that the app shows, followed by every change.
 
     The name dates from when there was only a shopping list. It stays, because a
     phone can still have an older version of the app.
@@ -75,7 +107,7 @@ async def ws_shopping_subscribe(
     def send_changes(changes: Changes) -> None:
         connection.send_event(
             msg["id"],
-            {"type": "changes", "items": [], "products": [], "recipes": [], **changes},
+            {"type": "changes", **_all_kinds(changes)},
         )
 
     @callback
@@ -108,19 +140,19 @@ async def ws_shopping_apply(
         return
 
     @callback
-    def send_result(items: list[dict[str, Any]], rejected: list[str]) -> None:
-        connection.send_result(msg["id"], {"items": items, "rejected": rejected})
+    def send_result(changes: Changes, rejected: list[str]) -> None:
+        connection.send_result(msg["id"], {**changes, "rejected": rejected})
 
     await store.async_apply_shopping(msg["ops"], connection.user.id, send_result)
 
 
-def _register_cookbook_command(
+def _register_change(
     hass: HomeAssistant,
     command: str,
     schema: dict[Any, Any],
-    change: Callable[[Cookbook, dict[str, Any], str | None], Changes],
+    change: Change,
 ) -> None:
-    """Register a command that changes a product or recipe."""
+    """Register a command for a change."""
 
     @websocket_api.websocket_command(
         {vol.Required("type"): f"{DOMAIN}/{command}", **schema}
@@ -136,12 +168,10 @@ def _register_cookbook_command(
 
         @callback
         def send_result(changes: Changes) -> None:
-            connection.send_result(msg["id"], changes)
+            connection.send_result(msg["id"], _all_kinds(changes))
 
         try:
-            await store.async_change_cookbook(
-                change, msg, connection.user.id, send_result
-            )
+            await store.async_change(change, msg, connection.user.id, send_result)
         except RefusedError as err:
             connection.send_error(msg["id"], err.code, str(err))
 

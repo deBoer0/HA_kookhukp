@@ -8,8 +8,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import SIGNAL_CHANGED
-from .cookbook import Changes, Cookbook
 from .database import Database
+from .validation import Changes
 
 
 class Store:
@@ -37,7 +37,7 @@ class Store:
             await self._hass.async_add_executor_job(self._database.make_copy)
 
     async def async_read(self, on_read: Callable[[Changes], None]) -> None:
-        """Pass the shopping list, products and recipes to on_read.
+        """Pass everything that the app shows to on_read.
 
         No change can come between reading and on_read, so a phone that
         subscribes in on_read does not miss any.
@@ -47,6 +47,7 @@ class Store:
             return {
                 "items": self._database.shopping_items(),
                 **self._database.cookbook.read(),
+                **self._database.planning.read(),
             }
 
         async with self._lock:
@@ -56,27 +57,27 @@ class Store:
         self,
         ops: list[Any],
         user_id: str | None,
-        on_applied: Callable[[list[dict[str, Any]], list[str]], None],
+        on_applied: Callable[[Changes, list[str]], None],
     ) -> None:
         """Apply changes, tell all phones and pass the result to on_applied."""
         async with self._lock:
-            items, rejected = await self._hass.async_add_executor_job(
+            changes, rejected = await self._hass.async_add_executor_job(
                 self._database.apply_shopping_ops, ops, user_id
             )
-            self._async_notify({"items": items})
-            on_applied(items, rejected)
+            self._async_notify(changes)
+            on_applied(changes, rejected)
 
-    async def async_change_cookbook(
+    async def async_change(
         self,
-        change: Callable[[Cookbook, dict[str, Any], str | None], Changes],
+        change: Callable[[Database, dict[str, Any], str | None], Changes],
         data: dict[str, Any],
         user_id: str | None,
         on_changed: Callable[[Changes], None],
     ) -> None:
-        """Change a product or recipe, and tell all phones."""
+        """Change something other than the shopping list, and tell all phones."""
         async with self._lock:
             changes = await self._hass.async_add_executor_job(
-                change, self._database.cookbook, data, user_id
+                change, self._database, data, user_id
             )
             self._async_notify(changes)
             on_changed(changes)

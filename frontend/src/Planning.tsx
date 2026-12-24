@@ -1,0 +1,607 @@
+import { useState } from "react";
+import { type Purchase } from "./amounts";
+import { addDays, daysBetween, longDay, mondayOf, shortDay, today, weekTitle } from "./dates";
+import { Field, SaveButton } from "./fields";
+import {
+  byId,
+  type CookbookRequest,
+  type CookbookRows,
+  type Meal,
+  newId,
+  type Product,
+  type Slot,
+} from "./model";
+import { collectNeeds, formatNeed, suggestPurchase } from "./needs";
+import { addToList, EditPurchase, findItem, pick } from "./purchase";
+import { requestProblem, servings, Stepper } from "./Recipes";
+import { Header, Icon, icons, NoData, useShell } from "./shell";
+
+const SLOTS: [Slot, string][] = [
+  ["dinner", "Avondeten"],
+  ["lunch", "Lunch"],
+  ["breakfast", "Ontbijt"],
+];
+const slotName = (slot: Slot) => SLOTS.find(([value]) => value === slot)![1];
+
+const recipeOf = (meal: Meal, cookbook: CookbookRows) =>
+  cookbook.recipes.find((recipe) => recipe.id === meal.recipe_id);
+
+export function Planning({ week }: { week?: string }) {
+  const { state, navigate } = useShell();
+  const { cookbook } = state;
+  const monday = week ?? mondayOf(today());
+  const days = Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+  const goTo = (start: string) => navigate({ page: "planning", week: start }, true);
+
+  return (
+    <>
+      <Header title="Planning" />
+      <main>
+        {!cookbook && <NoData />}
+        {cookbook && (
+          <>
+            <div className="bar">
+              <button
+                type="button"
+                className="primary grow"
+                onClick={() => navigate({ page: "make-list" })}
+              >
+                Lijst maken
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => navigate({ page: "weekly" })}
+              >
+                Elke week
+              </button>
+            </div>
+            <div className="week">
+              <button
+                type="button"
+                className="icon"
+                aria-label="Vorige week"
+                onClick={() => goTo(addDays(monday, -7))}
+              >
+                <Icon path={icons.previous} />
+              </button>
+              <h2>{weekTitle(monday)}</h2>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Volgende week"
+                onClick={() => goTo(addDays(monday, 7))}
+              >
+                <Icon path={icons.next} />
+              </button>
+            </div>
+            {days.map((day) => (
+              <Day key={day} day={day} cookbook={cookbook} />
+            ))}
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+function Day({ day, cookbook }: { day: string; cookbook: CookbookRows }) {
+  const { navigate } = useShell();
+  const meals = cookbook.meals.filter((meal) => meal.date === day);
+  return (
+    <section className={day < today() ? "day past" : "day"} aria-label={longDay(day)}>
+      <div className="section-head">
+        <h3>{longDay(day)}</h3>
+        <button
+          type="button"
+          className="icon"
+          aria-label={`Maaltijd plannen op ${longDay(day)}`}
+          onClick={() => navigate({ page: "edit-meal", date: day })}
+        >
+          <Icon path={icons.add} />
+        </button>
+      </div>
+      {meals.length > 0 && (
+        <ul>
+          {meals.map((meal) => {
+            const recipe = recipeOf(meal, cookbook);
+            const details = [
+              meal.slot !== "dinner" && slotName(meal.slot),
+              meal.recipe_id && servings(meal.servings),
+              meal.listed && "op de lijst gezet",
+            ].filter(Boolean);
+            return (
+              <li key={meal.id}>
+                <button
+                  type="button"
+                  className="toggle"
+                  onClick={() =>
+                    navigate(
+                      recipe
+                        ? { page: "recipe", id: recipe.id, servings: meal.servings }
+                        : { page: "edit-meal", id: meal.id },
+                    )
+                  }
+                >
+                  <span className="label">
+                    <span className="product">{recipe?.name ?? meal.name}</span>
+                    {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={`${recipe?.name ?? meal.name} wijzigen`}
+                  onClick={() => navigate({ page: "edit-meal", id: meal.id })}
+                >
+                  <Icon path={icons.edit} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+interface EditMealProps {
+  id?: string;
+  date?: string;
+  recipe?: string;
+}
+
+export function EditMeal({ id, date, recipe }: EditMealProps) {
+  const { state } = useShell();
+  const meal = state.cookbook?.meals.find((row) => row.id === id);
+  if (!state.cookbook || (id && !meal)) {
+    return (
+      <>
+        <Header title="Maaltijd" withBack />
+        <main>
+          {state.cookbook ? <p className="empty">Deze maaltijd is verwijderd.</p> : <NoData />}
+        </main>
+      </>
+    );
+  }
+  return <MealForm meal={meal} date={date} recipeId={recipe} cookbook={state.cookbook} />;
+}
+
+interface MealFormProps {
+  meal?: Meal;
+  date?: string;
+  recipeId?: string;
+  cookbook: CookbookRows;
+}
+
+type Dish = Pick<Meal, "recipe_id" | "name">;
+
+function MealForm({ meal, date, recipeId, cookbook }: MealFormProps) {
+  const { state, sync, showToast, back } = useShell();
+  const [id] = useState(() => meal?.id ?? newId());
+  const [baseRev] = useState(meal?.rev ?? 0);
+  const [day, setDay] = useState(meal?.date ?? date ?? today());
+  const [slot, setSlot] = useState<Slot>(meal?.slot ?? "dinner");
+  const [dish, setDish] = useState<Dish | null>(() => {
+    const recipe = cookbook.recipes.find((row) => row.id === recipeId);
+    return meal
+      ? { recipe_id: meal.recipe_id, name: meal.name }
+      : recipe
+        ? { recipe_id: recipe.id, name: recipe.name }
+        : null;
+  });
+  const [count, setCount] = useState<number | null>(meal?.servings ?? null);
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const recipe = cookbook.recipes.find((row) => row.id === dish?.recipe_id);
+  // The number of people at the table changes less than the recipe.
+  const latest = cookbook.meals
+    .filter((row) => row.recipe_id)
+    .reduce<Meal | null>((last, row) => (last && last.rev > row.rev ? last : row), null);
+  const portions = count ?? latest?.servings ?? recipe?.servings ?? 2;
+
+  const typed = search.trim();
+  const found = cookbook.recipes.filter((row) =>
+    row.name.toLocaleLowerCase("nl").includes(typed.toLocaleLowerCase("nl")),
+  );
+
+  const send = async (request: CookbookRequest): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await sync.request(request);
+      return true;
+    } catch (err) {
+      const { code } = err as { code: string };
+      setProblem(
+        code === "conflict"
+          ? "Deze maaltijd is intussen door iemand anders gewijzigd. Ga terug en open hem opnieuw."
+          : requestProblem(code),
+      );
+      setBusy(false);
+      return false;
+    }
+  };
+
+  const save = async () => {
+    // A name that was typed but not chosen counts as well.
+    const chosen = dish ?? (typed ? { recipe_id: null, name: typed } : null);
+    if (!chosen) {
+      setProblem("Kies een recept, of typ wat jullie gaan eten.");
+      return;
+    }
+    if (!day) {
+      setProblem("Kies een dag.");
+      return;
+    }
+    const values = { ...chosen, date: day, slot, servings: portions };
+    if (await send({ type: "kookhulp/meal/save", key: id, base_rev: baseRev, meal: values })) {
+      back();
+      if (meal?.listed && (values.recipe_id !== meal.recipe_id || portions !== meal.servings)) {
+        showToast({ text: "De boodschappenlijst is niet aangepast. Kijk die zelf na." });
+      } else if (recipeId) {
+        showToast({ text: `${chosen.name} staat op ${shortDay(day)}.` });
+      }
+    }
+  };
+
+  const remove = async (removed: Meal) => {
+    const type = "kookhulp/meal/set_removed";
+    if (await send({ type, key: removed.id, removed: true })) {
+      back();
+      showToast({
+        text: removed.listed
+          ? `${removed.name} verwijderd. De boodschappen staan nog op de lijst.`
+          : `${removed.name} verwijderd.`,
+        undo: () => {
+          sync
+            .request({ type, key: removed.id, removed: false })
+            .catch((err: { code: string }) => showToast({ text: requestProblem(err.code) }));
+        },
+      });
+    }
+  };
+
+  return (
+    <div className="page">
+      <Header title={meal ? "Maaltijd wijzigen" : "Maaltijd plannen"} withBack>
+        <SaveButton busy={busy} onClick={() => void save()} />
+      </Header>
+      <main>
+        {problem && (
+          <p className="notice warning" role="alert">
+            {problem}
+          </p>
+        )}
+        {state.status !== "online" && !problem && (
+          <p className="notice">Zonder verbinding kun je de planning bekijken, maar niet wijzigen.</p>
+        )}
+        <div className="fields">
+          <Field label="Dag">
+            {(field) => (
+              <input
+                id={field}
+                type="date"
+                value={day}
+                onChange={(event) => setDay(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Maaltijd">
+            {(field) => (
+              <select
+                id={field}
+                value={slot}
+                onChange={(event) => setSlot(event.target.value as Slot)}
+              >
+                {SLOTS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </div>
+
+        {dish ? (
+          <>
+            <div className="notice row chosen-dish">
+              <strong>{recipe?.name ?? dish.name}</strong>
+              <button type="button" className="text" onClick={() => setDish(null)}>
+                Iets anders
+              </button>
+            </div>
+            {dish.recipe_id && <Stepper value={portions} onChange={setCount} />}
+          </>
+        ) : (
+          <>
+            <Field label="Wat eten jullie?">
+              {(field) => (
+                <input
+                  id={field}
+                  type="search"
+                  placeholder="Zoek een recept of typ iets anders"
+                  value={search}
+                  maxLength={200}
+                  autoComplete="off"
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setProblem(null);
+                  }}
+                />
+              )}
+            </Field>
+            <ul className="choices" aria-label="Recepten">
+              {typed && (
+                <li>
+                  <button
+                    type="button"
+                    className="toggle"
+                    onClick={() => setDish({ recipe_id: null, name: typed })}
+                  >
+                    <span className="label">
+                      <span className="product">“{typed}”</span>
+                      <span className="person">Zonder recept</span>
+                    </span>
+                  </button>
+                </li>
+              )}
+              {found.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className="toggle"
+                    onClick={() => {
+                      setDish({ recipe_id: row.id, name: row.name });
+                      setProblem(null);
+                    }}
+                  >
+                    <span className="label">
+                      <span className="product">{row.name}</span>
+                      {row.minutes && <span className="person">{row.minutes} min</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        {meal && (
+          <p className="spaced">
+            <button
+              type="button"
+              className="text danger"
+              disabled={busy || state.status !== "online"}
+              onClick={() => void remove(meal)}
+            >
+              Uit de planning halen
+            </button>
+          </p>
+        )}
+      </main>
+    </div>
+  );
+}
+
+/** One line that can go to the shopping list. */
+interface Proposal {
+  key: string;
+  product: Product;
+  /** How much for which meals. */
+  needed?: string;
+  /** When it is not that long ago. */
+  listedOn?: string;
+  purchase: Purchase;
+  checked: boolean;
+}
+
+export function MakeList() {
+  const { state } = useShell();
+  return state.cookbook ? (
+    <ListForm cookbook={state.cookbook} />
+  ) : (
+    <>
+      <Header title="Lijst maken" withBack />
+      <main>
+        <NoData />
+      </main>
+    </>
+  );
+}
+
+function ListForm({ cookbook }: { cookbook: CookbookRows }) {
+  const { state, sync, showToast, navigate } = useShell();
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [changes, setChanges] = useState<Record<string, Partial<Proposal>>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const open = cookbook.meals.filter(
+    (meal) => meal.recipe_id && !meal.listed && meal.date >= today(),
+  );
+  const meals = open.filter((meal) => !skipped.includes(meal.id));
+  const products = byId(cookbook.products);
+
+  const apply = (proposal: Proposal): Proposal => ({ ...proposal, ...changes[proposal.key] });
+  const forMeals = collectNeeds(meals, byId(cookbook.recipes), products)
+    .map((need) =>
+      apply({
+        key: `meal:${need.product.id}`,
+        product: need.product,
+        needed: [formatNeed(need), `voor ${need.meals.join(", ")}`].filter(Boolean).join(" "),
+        purchase: suggestPurchase(need),
+        checked: need.likely,
+      }),
+    )
+    .sort((a, b) => a.product.name.localeCompare(b.product.name, "nl"));
+  const weekly = cookbook.weekly
+    .flatMap((row) => {
+      const product = products.get(row.product_id);
+      // A day early is still for a new week.
+      const recent = row.listed_on !== null && daysBetween(row.listed_on, today()) < 6;
+      return product
+        ? apply({
+            key: `weekly:${row.id}`,
+            product,
+            listedOn: recent ? row.listed_on! : undefined,
+            purchase: pick(row),
+            checked: !recent,
+          })
+        : [];
+    })
+    .sort((a, b) => a.product.name.localeCompare(b.product.name, "nl"));
+  const chosen = [...forMeals, ...weekly].filter((proposal) => proposal.checked);
+
+  const change = (key: string, values: Partial<Proposal>) =>
+    setChanges({ ...changes, [key]: { ...changes[key], ...values } });
+
+  const save = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      // First this: it is refused if the other phone was just ahead of us.
+      await sync.request({
+        type: "kookhulp/planning/set_listed",
+        date: today(),
+        meals: meals.map((meal) => meal.id),
+        weekly: chosen.flatMap(({ key }) => (key.startsWith("weekly:") ? key.slice(7) : [])),
+      });
+    } catch (err) {
+      const { code } = err as { code: string };
+      setProblem(
+        code === "conflict"
+          ? "Een van deze maaltijden is net al op de lijst gezet. Kijk de lijst nog eens na."
+          : requestProblem(code),
+      );
+      setBusy(false);
+      return;
+    }
+    chosen.forEach(({ product, purchase }) => addToList(sync, product, purchase));
+    navigate({ page: "shopping" }, true);
+    showToast({
+      text: chosen.length === 1 ? "1 product op de lijst." : `${chosen.length} producten op de lijst.`,
+    });
+  };
+
+  const row = (proposal: Proposal) => {
+    const { key, product, purchase, checked } = proposal;
+    const onList = findItem(state.items, product.name, product);
+    const details = [
+      proposal.needed,
+      onList && !onList.checked
+        ? `staat al op de lijst${onList.quantity && `: ${onList.quantity}`}`
+        : proposal.listedOn && `al op de lijst gezet op ${shortDay(proposal.listedOn)}`,
+    ].filter(Boolean);
+    return editing === key ? (
+      <EditPurchase
+        key={key}
+        products={cookbook.products}
+        name={product.name}
+        fixedName
+        purchase={purchase}
+        onSave={(_, changed) => {
+          change(key, { purchase: changed, checked: true });
+          setEditing(null);
+        }}
+        onCancel={() => setEditing(null)}
+      />
+    ) : (
+      <li key={key}>
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={checked}
+          className={checked ? "toggle ticked" : "toggle"}
+          onClick={() => change(key, { checked: !checked })}
+        >
+          <span className="box">{checked && <Icon path={icons.check} />}</span>
+          <span className="label">
+            <span className="product">{product.name}</span>
+            {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
+          </span>
+          {purchase.quantity && <span className="amount">{purchase.quantity}</span>}
+        </button>
+        <button
+          type="button"
+          className="icon"
+          aria-label={`${product.name} aanpassen`}
+          onClick={() => setEditing(key)}
+        >
+          <Icon path={icons.edit} />
+        </button>
+      </li>
+    );
+  };
+
+  const nothing = open.length === 0 && weekly.length === 0;
+  return (
+    <div className="page">
+      <Header title="Lijst maken" withBack>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || (chosen.length === 0 && meals.length === 0)}
+          onClick={() => void save()}
+        >
+          Op de lijst
+        </button>
+      </Header>
+      <main>
+        {problem && (
+          <p className="notice warning" role="alert">
+            {problem}
+          </p>
+        )}
+        {state.status !== "online" && !problem && (
+          <p className="notice">Dit kan pas als er weer verbinding is.</p>
+        )}
+        {nothing ? (
+          <p className="empty">
+            Alles wat gepland is, staat al op de lijst. Plan eerst een recept of stel in wat jullie
+            elke week kopen.
+          </p>
+        ) : (
+          <p className="hint">Haal weg wat er nog in huis is.</p>
+        )}
+        {open.length > 0 && (
+          <div className="chips" role="group" aria-label="Maaltijden">
+            {open.map((meal) => {
+              const included = !skipped.includes(meal.id);
+              return (
+                <button
+                  key={meal.id}
+                  type="button"
+                  className="chip"
+                  aria-pressed={included}
+                  onClick={() =>
+                    setSkipped(
+                      included ? [...skipped, meal.id] : skipped.filter((id) => id !== meal.id),
+                    )
+                  }
+                >
+                  {shortDay(meal.date)}: {recipeOf(meal, cookbook)?.name ?? meal.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {forMeals.length > 0 && (
+          <section>
+            <h2 className="spaced">Voor de maaltijden</h2>
+            <ul>{forMeals.map(row)}</ul>
+          </section>
+        )}
+        {weekly.length > 0 && (
+          <section>
+            <h2 className="spaced">Elke week</h2>
+            <ul>{weekly.map(row)}</ul>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
