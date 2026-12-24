@@ -11,10 +11,11 @@
   --alert: #a63a1c;
   --alert-ground: #fbe9e2;
 
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   min-height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    calc(env(safe-area-inset-bottom) + 88px) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--ground);
   color: var(--ink);
   color-scheme: light;
@@ -44,10 +45,64 @@
 }
 
 .app header,
+.app .notices,
 .app main {
+  width: 100%;
   max-width: 640px;
   margin: 0 auto;
   padding: 0 16px;
+}
+
+.app main {
+  flex: 1;
+  /* Room for a message above the tabs. */
+  padding-bottom: 88px;
+}
+
+.app .page {
+  flex: 1;
+}
+
+/* Keep the save button within reach. */
+.app .page header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--ground);
+}
+
+.app nav {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.app nav button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 320px;
+  min-height: 64px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.app nav [aria-current] {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.app nav button:focus-visible {
+  outline-offset: -3px;
 }
 
 .app header {
@@ -63,12 +118,22 @@
   font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
-.app h2 {
+.app h2,
+.app h3 {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
+}
+
+.app h2.spaced {
+  margin-bottom: 8px;
+}
+
+.app .spaced {
+  margin-top: 28px;
 }
 
 .app .status {
@@ -87,7 +152,9 @@
 }
 
 .app button,
-.app input {
+.app input,
+.app select,
+.app textarea {
   font: inherit;
   color: inherit;
 }
@@ -98,8 +165,20 @@
   cursor: pointer;
 }
 
+.app button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.app a {
+  color: var(--accent);
+}
+
+.app a:focus-visible,
 .app button:focus-visible,
-.app input:focus-visible {
+.app input:focus-visible,
+.app select:focus-visible,
+.app textarea:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
@@ -130,6 +209,18 @@
   font-weight: 600;
 }
 
+.app .secondary {
+  display: inline-grid;
+  place-items: center;
+  min-width: 52px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .app .text {
   min-height: 48px;
   padding: 0 8px;
@@ -142,13 +233,22 @@
   color: var(--alert);
 }
 
-.app input {
+.app input,
+.app select,
+.app textarea {
   min-width: 0;
   min-height: 48px;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+}
+
+.app textarea {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  resize: vertical;
 }
 
 .app input::placeholder {
@@ -186,6 +286,13 @@
   margin: 0 0 12px;
 }
 
+.app .notice.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 4px 16px;
+}
+
 .app .warning {
   background: var(--alert-ground);
   color: var(--alert);
@@ -195,6 +302,73 @@
   margin: 32px 0;
   color: var(--muted);
   text-align: center;
+}
+
+.app .bar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0 12px;
+}
+
+.app .grow {
+  flex: 1;
+}
+
+.app .search,
+.app .wide {
+  display: block;
+  width: 100%;
+}
+
+.app .search {
+  margin-bottom: 12px;
+}
+
+.app .hint,
+.app .meta,
+.app .scaled {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.app .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  overflow-wrap: anywhere;
+}
+
+.app .step {
+  margin: 0;
+}
+
+.app .step,
+.app ol {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.app ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.app ol li {
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 0;
+  counter-increment: step;
+}
+
+.app ol li::before {
+  flex: none;
+  min-width: 20px;
+  color: var(--accent);
+  content: counter(step);
+  font-weight: 700;
 }
 
 .app ul {
@@ -224,6 +398,43 @@
   min-height: 60px;
   padding: 8px 0 8px 16px;
   text-align: left;
+}
+
+.app .link {
+  padding-right: 16px;
+}
+
+.app .link svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.app .ingredients > li:not(:has(> .toggle, > form)) {
+  gap: 14px;
+  min-height: 52px;
+  padding: 8px 16px;
+}
+
+.app .measure {
+  flex: none;
+  width: 92px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.app .stepper {
+  display: flex;
+  align-items: center;
+}
+
+.app .stepper output {
+  min-width: 84px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.app .stepper .icon {
+  color: var(--accent);
 }
 
 .app .toggle:focus-visible {
@@ -285,6 +496,91 @@
   padding: 12px;
 }
 
+.app .editing form > * + * {
+  margin-top: 8px;
+}
+
+.app .editing select {
+  flex: 1;
+}
+
+.app .check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.app .check input {
+  width: 24px;
+  min-height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.app .field,
+.app .add-line,
+.app h3 {
+  margin-top: 20px;
+}
+
+.app .add-line {
+  margin-top: 8px;
+}
+
+.app .field > label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.app .field > input,
+.app .field > select {
+  width: 100%;
+}
+
+.app .fields > .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.app .unit {
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.app .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.app .chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--surface);
+}
+
+.app .chosen {
+  display: flex;
+  align-items: center;
+  padding-right: 0;
+  background: var(--done);
+  overflow-wrap: anywhere;
+}
+
+.app .chosen button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+}
+
 .app .fields,
 .app .actions {
   display: flex;
@@ -311,7 +607,7 @@
   position: fixed;
   z-index: 2;
   right: 16px;
-  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  bottom: calc(env(safe-area-inset-bottom) + 80px);
   left: 16px;
   display: flex;
   align-items: center;

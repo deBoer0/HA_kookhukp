@@ -15,6 +15,28 @@ from custom_components.kookhulp.backup import async_pre_backup
 from custom_components.kookhulp.const import DOMAIN
 
 ADD = {"op_id": "1", "type": "add", "id": "a", "name": "Melk", "quantity": "2"}
+SAVE_RECIPE = {
+    "type": "kookhulp/recipe/save",
+    "key": "soep",
+    "base_rev": 0,
+    "recipe": {
+        "name": "Uiensoep",
+        "servings": 4,
+        "minutes": None,
+        "method": "",
+        "source": "",
+        "ingredients": [
+            {
+                "product_id": "ui",
+                "amount": 6,
+                "unit": "stuks",
+                "note": "",
+                "optional": False,
+            }
+        ],
+    },
+    "new_products": [{"id": "ui", "name": "Ui", "unit": "stuks"}],
+}
 
 
 async def subscribe(client: Any) -> dict[str, Any]:
@@ -51,7 +73,12 @@ async def test_change_reaches_other_phone(
     assert result["rejected"] == []
 
     event = (await phone_a.receive_json())["event"]
-    assert event == {"type": "changes", "items": result["items"]}
+    assert event == {
+        "type": "changes",
+        "items": result["items"],
+        "products": [],
+        "recipes": [],
+    }
     assert event["items"][0]["name"] == "Melk"
 
     first = await subscribe(phone_b)
@@ -72,6 +99,34 @@ async def test_reload_keeps_subscription_and_data(
     assert (await client.receive_json())["event"]["items"][0]["name"] == "Melk"
 
 
+async def test_recipe_reaches_other_phone(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+) -> None:
+    """A recipe is shared, and an outdated change is refused with a clear code."""
+    phone_a = await hass_ws_client(hass)
+    phone_b = await hass_ws_client(hass, hass_read_only_access_token)
+    await subscribe(phone_a)
+
+    await phone_b.send_json_auto_id(SAVE_RECIPE)
+    result = (await phone_b.receive_json())["result"]
+    event = (await phone_a.receive_json())["event"]
+    assert event == {"type": "changes", "items": [], **result}
+    assert event["recipes"][0]["ingredients"][0]["product_id"] == "ui"
+
+    first = await subscribe(phone_b)
+    assert (first["products"], first["recipes"]) == (
+        result["products"],
+        result["recipes"],
+    )
+
+    changed = {**SAVE_RECIPE["recipe"], "name": "Andere soep"}
+    await phone_b.send_json_auto_id({**SAVE_RECIPE, "recipe": changed})
+    assert (await phone_b.receive_json())["error"]["code"] == "conflict"
+
+
 async def test_not_loaded(
     hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
 ) -> None:
@@ -81,6 +136,7 @@ async def test_not_loaded(
     for message in (
         {"type": "kookhulp/shopping/subscribe"},
         {"type": "kookhulp/shopping/apply", "ops": [ADD]},
+        SAVE_RECIPE,
     ):
         await client.send_json_auto_id(message)
         assert (await client.receive_json())["error"]["code"] == "not_loaded"

@@ -1,6 +1,6 @@
 import type { AuthData } from "home-assistant-js-websocket";
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
-import type { Item, Op } from "./model";
+import type { CookbookRows, Item, Op } from "./model";
 
 export interface Cached {
   items: Item[];
@@ -35,6 +35,26 @@ export class Storage {
 
   async saveCached(cached: Cached): Promise<void> {
     await (await this.db).put("keyval", cached, "shopping");
+  }
+
+  async loadCookbook(): Promise<CookbookRows | undefined> {
+    return (await (await this.db).get("keyval", "cookbook")) as CookbookRows | undefined;
+  }
+
+  async saveCookbook(rows: CookbookRows): Promise<void> {
+    await (await this.db).put("keyval", rows, "cookbook");
+  }
+
+  /** What someone typed but did not save yet. */
+  async loadDraft<T>(key: string): Promise<T | undefined> {
+    return (await (await this.db).get("keyval", `draft:${key}`)) as T | undefined;
+  }
+
+  async saveDraft(key: string, draft: unknown): Promise<void> {
+    const db = await this.db;
+    await (draft === null
+      ? db.delete("keyval", `draft:${key}`)
+      : db.put("keyval", draft, `draft:${key}`));
   }
 
   async loadOutbox(): Promise<Op[]> {

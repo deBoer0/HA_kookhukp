@@ -1,9 +1,11 @@
 # Kookhulp
 
-Een kookapp binnen Home Assistant. Dit is stap 1: een gedeelde boodschappenlijst die ook zonder bereik werkt. Recepten, weekplanning en voorraad volgen later.
+Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst en eigen recepten. Weekplanning en voorraad volgen later.
 
 - Wijzigingen verschijnen direct op de andere telefoon.
 - Zonder bereik kun je de lijst openen, aanvullen en afvinken. De telefoon verstuurt dat zodra er weer verbinding is en de app openstaat.
+- Recepten reken je om naar een ander aantal porties. Zonder bereik kun je ze lezen; opslaan heeft verbinding nodig, zodat er geen twee versies van een recept ontstaan.
+- Een product kan andere namen hebben (uien is ook ui) en vervangers (rode ui mag in plaats van ui).
 - Iedereen logt in met het eigen Home Assistant-account.
 
 ## Installeren
@@ -15,6 +17,10 @@ Nodig: Home Assistant 2026.10 of nieuwer. Maak eerst een back-up.
 3. Ga naar **Instellingen → Apparaten & diensten → Integratie toevoegen** en kies **Kookhulp**.
 
 Kookhulp staat daarna in het zijmenu, ook in de companion app. Die ingang heeft verbinding nodig.
+
+## Bijwerken
+
+Download de nieuwe versie in de Marketplace en herstart Home Assistant. Een nieuwere versie kan de database aanpassen; een oudere versie van Kookhulp opent die daarna niet meer. Maak daarom eerst een back-up. De app op de telefoon werkt zichzelf bij zodra hij met verbinding wordt geopend.
 
 ## Op het startscherm van een Android-telefoon
 

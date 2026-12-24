@@ -7,4 +7,4 @@ DOMAIN = "kookhulp"
 APP_URL = "/kookhulp-app"
 PANEL_URL_PATH = "kookhulp"
 
-SIGNAL_SHOPPING_CHANGED = f"{DOMAIN}_shopping_changed"
+SIGNAL_CHANGED = f"{DOMAIN}_changed"

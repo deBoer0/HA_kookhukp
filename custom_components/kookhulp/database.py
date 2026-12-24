@@ -4,7 +4,8 @@ Everything in this module blocks, so it has to run in the executor. The caller
 makes sure that only one call runs at a time.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 import logging
 from pathlib import Path
 import sqlite3
@@ -13,11 +14,14 @@ from typing import Any
 
 import voluptuous as vol
 
+from . import cookbook
+from .validation import ID, NAME
+
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
-_SCHEMA = """
+_SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -40,15 +44,13 @@ CREATE TABLE meta (
 INSERT INTO meta VALUES ('rev', 0);
 """
 
-_ID = vol.All(str, vol.Match(r"^[A-Za-z0-9-]{1,64}$"))
-_IDS = vol.All([_ID], vol.Length(min=1, max=1000))
-_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=200))
+_IDS = vol.All([ID], vol.Length(min=1, max=1000))
 _QUANTITY = vol.All(str, vol.Strip, vol.Length(max=100))
 
 
 def _op(op_type: str, fields: dict[Any, Any]) -> vol.Schema:
     return vol.Schema(
-        {vol.Required("op_id"): _ID, vol.Required("type"): op_type, **fields}
+        {vol.Required("op_id"): ID, vol.Required("type"): op_type, **fields}
     )
 
 
@@ -58,20 +60,20 @@ _OPS = {
     "add": _op(
         "add",
         {
-            vol.Required("id"): _ID,
-            vol.Required("name"): _NAME,
+            vol.Required("id"): ID,
+            vol.Required("name"): NAME,
             vol.Optional("quantity", default=""): _QUANTITY,
         },
     ),
     "edit": _op(
         "edit",
         {
-            vol.Required("id"): _ID,
-            vol.Optional("name"): _NAME,
+            vol.Required("id"): ID,
+            vol.Optional("name"): NAME,
             vol.Optional("quantity"): _QUANTITY,
         },
     ),
-    "check": _op("check", {vol.Required("id"): _ID, vol.Required("checked"): bool}),
+    "check": _op("check", {vol.Required("id"): ID, vol.Required("checked"): bool}),
     "remove": _op("remove", {vol.Required("ids"): _IDS}),
     "restore": _op("restore", {vol.Required("ids"): _IDS}),
 }
@@ -85,6 +87,7 @@ class Database:
         self.path = path
         self.copy_path = path.with_name(f"{path.stem}-backup{path.suffix}")
         self._conn: sqlite3.Connection | None = None
+        self.cookbook = cookbook.Cookbook(self)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -147,9 +150,11 @@ class Database:
                 f"The database has version {version}, but this version of Kookhulp "
                 f"only knows up to {SCHEMA_VERSION}. Update Kookhulp"
             )
-        if version < 1:
+        # One entry for every version of the schema, starting with version 1.
+        steps = [_SHOPPING_SCHEMA, cookbook.SCHEMA]
+        for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(
-                f"BEGIN; {_SCHEMA} PRAGMA user_version = 1; COMMIT;"
+                f"BEGIN; {step} PRAGMA user_version = {number}; COMMIT;"
             )
 
     def close(self) -> None:
@@ -164,6 +169,24 @@ class Database:
         temporary.unlink(missing_ok=True)
         self.conn.execute("VACUUM INTO ?", (str(temporary),))
         temporary.replace(self.copy_path)
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Save all changes made inside, or none if something goes wrong."""
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+
+    def next_rev(self) -> int:
+        """Return a number that is higher than that of every earlier change."""
+        rev: int = self.conn.execute(
+            "UPDATE meta SET value = value + 1 WHERE key = 'rev' RETURNING value"
+        ).fetchone()[0]
+        return rev
 
     def shopping_items(self) -> list[dict[str, Any]]:
         """Return the shopping list, oldest item first."""
@@ -183,8 +206,7 @@ class Database:
         """
         changed: dict[str, None] = {}
         rejected: list[str] = []
-        self.conn.execute("BEGIN IMMEDIATE")
-        try:
+        with self.transaction():
             for raw_op in ops:
                 try:
                     op = _validate(raw_op)
@@ -195,10 +217,6 @@ class Database:
                     continue
                 changed.update(dict.fromkeys(self._apply_once(op, user_id)))
             items = self._items_by_id(changed)
-            self.conn.execute("COMMIT")
-        except BaseException:
-            self.conn.execute("ROLLBACK")
-            raise
         return items, rejected
 
     def _apply_once(self, op: dict[str, Any], user_id: str | None) -> list[str]:
@@ -223,7 +241,7 @@ class Database:
                 "INSERT INTO shopping_item "
                 "(id, name, quantity, added_by, added_at, rev) "
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                (item_id, op["name"], op["quantity"], user_id, now, self._next_rev()),
+                (item_id, op["name"], op["quantity"], user_id, now, self.next_rev()),
             )
             return
 
@@ -239,17 +257,12 @@ class Database:
             values = {"removed_at": now}
         else:
             values = {"removed_at": None}
-        values["rev"] = self._next_rev()
+        values["rev"] = self.next_rev()
         assignments = ", ".join(f"{column} = ?" for column in values)
         self.conn.execute(
             f"UPDATE shopping_item SET {assignments} WHERE id = ?",  # noqa: S608
             (*values.values(), item_id),
         )
-
-    def _next_rev(self) -> int:
-        return self.conn.execute(
-            "UPDATE meta SET value = value + 1 WHERE key = 'rev' RETURNING value"
-        ).fetchone()[0]
 
     def _items_by_id(self, ids: Iterable[str]) -> list[dict[str, Any]]:
         items = []

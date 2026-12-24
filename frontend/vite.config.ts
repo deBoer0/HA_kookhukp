@@ -13,7 +13,7 @@ export default defineConfig({
         id: "/kookhulp-app/",
         name: "Kookhulp",
         short_name: "Kookhulp",
-        description: "Samen boodschappen doen, ook zonder bereik",
+        description: "Samen boodschappen doen en koken, ook zonder bereik",
         lang: "nl",
         start_url: "/kookhulp-app/",
         scope: "/kookhulp-app/",

@@ -1,0 +1,384 @@
+import { useState } from "react";
+import { type BaseUnit, formatExact, parseAmount, unitName } from "./amounts";
+import { Field, Names, SaveButton, suggest } from "./fields";
+import {
+  type CookbookRequest,
+  type CookbookRows,
+  findProduct,
+  newId,
+  type NewProduct,
+  type Product,
+} from "./model";
+import { LinkRow, requestProblem } from "./Recipes";
+import { Header, Icon, icons, NoData, useShell } from "./shell";
+
+const BASE_UNITS: [BaseUnit, string][] = [
+  ["g", "Gram"],
+  ["ml", "Milliliter"],
+  ["stuks", "Stuks"],
+];
+
+export function Products() {
+  const { state, navigate } = useShell();
+  const [search, setSearch] = useState("");
+  const products = state.cookbook?.products;
+  const names = new Map(products?.map((product) => [product.id, product.name]));
+  const typed = search.trim().toLocaleLowerCase("nl");
+  const found = products?.filter((product) =>
+    [product.name, ...product.aliases].some((name) =>
+      name.toLocaleLowerCase("nl").includes(typed),
+    ),
+  );
+
+  return (
+    <>
+      <Header title="Producten" withBack />
+      <main>
+        {!products && <NoData />}
+        {products && found && (
+          <>
+            <div className="bar">
+              <button
+                type="button"
+                className="primary grow"
+                onClick={() => navigate({ page: "edit-product" })}
+              >
+                Nieuw product
+              </button>
+            </div>
+            {products.length === 0 ? (
+              <p className="empty">
+                Er zijn nog geen producten. Ze komen er vanzelf bij als je een recept maakt.
+              </p>
+            ) : (
+              <input
+                type="search"
+                className="search"
+                aria-label="Zoeken in producten"
+                placeholder="Zoek een product"
+                value={search}
+                enterKeyHint="search"
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            )}
+            {products.length > 0 && found.length === 0 && (
+              <p className="empty">Geen product gevonden voor “{search.trim()}”.</p>
+            )}
+            {found.length > 0 && (
+              <ul aria-label="Producten">
+                {found.map((product) => {
+                  const others = product.substitutes.flatMap((id) => names.get(id) ?? []);
+                  return (
+                    <LinkRow
+                      key={product.id}
+                      title={product.name}
+                      details={[
+                        product.aliases.length > 0 && `ook: ${product.aliases.join(", ")}`,
+                        others.length > 0 && `te vervangen door ${others.join(", ")}`,
+                      ]}
+                      onClick={() => navigate({ page: "edit-product", id: product.id })}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+export function EditProduct({ id }: { id?: string }) {
+  const { state } = useShell();
+  const product = state.cookbook?.products.find((row) => row.id === id);
+  if (!state.cookbook || (id && !product)) {
+    return (
+      <>
+        <Header title="Product" withBack />
+        <main>
+          {state.cookbook ? <p className="empty">Dit product is verwijderd.</p> : <NoData />}
+        </main>
+      </>
+    );
+  }
+  return <ProductForm product={product} cookbook={state.cookbook} />;
+}
+
+interface OwnUnit {
+  key: string;
+  name: string;
+  amount: string;
+}
+
+interface Form {
+  id: string;
+  base_rev: number;
+  name: string;
+  unit: BaseUnit;
+  units: OwnUnit[];
+  aliases: string[];
+  /** Names; the products are looked up when saving. */
+  substitutes: string[];
+}
+
+function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string {
+  if (!form.name.trim()) {
+    return "Geef het product een naam.";
+  }
+  const others = cookbook.products.filter((product) => product.id !== form.id);
+  for (const name of [form.name, ...form.aliases]) {
+    const other = findProduct(others, name);
+    if (other) {
+      return `“${name.trim()}” hoort al bij het product ${other.name}. Een naam kan maar bij één product horen.`;
+    }
+  }
+  const units: Product["units"] = [];
+  for (const unit of form.units) {
+    const amount = parseAmount(unit.amount);
+    if (!unit.name.trim() && !unit.amount.trim()) {
+      continue;
+    }
+    if (!unit.name.trim() || amount === null) {
+      return "Vul bij elke verpakking een naam en een hoeveelheid in.";
+    }
+    units.push({ name: unitName(unit.name), amount });
+  }
+  const newProducts: NewProduct[] = [];
+  const substitutes = form.substitutes.map((name) => {
+    const known = findProduct(others, name);
+    if (known) {
+      return known.id;
+    }
+    const added = { id: newId(), name, unit: form.unit };
+    newProducts.push(added);
+    return added.id;
+  });
+  return {
+    type: "kookhulp/product/save",
+    key: form.id,
+    base_rev: form.base_rev,
+    product: { name: form.name.trim(), unit: form.unit, units, aliases: form.aliases, substitutes },
+    new_products: newProducts,
+  };
+}
+
+function ProductForm({ product, cookbook }: { product?: Product; cookbook: CookbookRows }) {
+  const { state, sync, showToast, back } = useShell();
+  const [form, setForm] = useState<Form>(() => ({
+    id: product?.id ?? newId(),
+    base_rev: product?.rev ?? 0,
+    name: product?.name ?? "",
+    unit: product?.unit ?? "stuks",
+    units: (product?.units ?? []).map((unit) => ({
+      key: newId(),
+      name: unit.name,
+      amount: formatExact(unit.amount),
+    })),
+    aliases: product?.aliases ?? [],
+    substitutes: (product?.substitutes ?? []).flatMap(
+      (id) => cookbook.products.find((other) => other.id === id)?.name ?? [],
+    ),
+  }));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const change = (values: Partial<Form>) => {
+    setForm((current) => ({ ...current, ...values }));
+    setProblem(null);
+  };
+  const setUnit = (key: string, values: Partial<OwnUnit>) =>
+    change({
+      units: form.units.map((unit) => (unit.key === key ? { ...unit, ...values } : unit)),
+    });
+
+  const send = async (request: CookbookRequest): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await sync.request(request);
+      return true;
+    } catch (err) {
+      const { code } = err as { code: string };
+      setProblem(
+        code === "conflict"
+          ? "Dit product is intussen door iemand anders gewijzigd. Ga terug en open het opnieuw."
+          : code === "name_taken"
+            ? "Een van deze namen hoort al bij een ander product."
+            : code === "in_use"
+              ? "Dit product zit nog in een recept en kan daarom niet weg."
+              : requestProblem(code),
+      );
+      setBusy(false);
+      return false;
+    }
+  };
+
+  const save = async () => {
+    const request = toRequest(form, cookbook);
+    if (typeof request === "string") {
+      setProblem(request);
+    } else if (await send(request)) {
+      back();
+    }
+  };
+
+  const remove = async (removed: Product) => {
+    const type = "kookhulp/product/set_removed";
+    if (await send({ type, key: removed.id, removed: true })) {
+      back();
+      showToast({
+        text: `${removed.name} verwijderd.`,
+        undo: () => {
+          sync
+            .request({ type, key: removed.id, removed: false })
+            .catch((err: { code: string }) => showToast({ text: requestProblem(err.code) }));
+        },
+      });
+    }
+  };
+
+  const usedIn = cookbook.recipes.filter((recipe) =>
+    recipe.ingredients.some((line) => line.product_id === form.id),
+  );
+  const similar = product ? [] : suggest(cookbook.products, form.name);
+
+  return (
+    <div className="page">
+      <Header title={product ? "Product wijzigen" : "Nieuw product"} withBack>
+        <SaveButton busy={busy} onClick={() => void save()} />
+      </Header>
+      <main>
+        {problem && (
+          <p className="notice warning" role="alert">
+            {problem}
+          </p>
+        )}
+        {state.status !== "online" && !problem && (
+          <p className="notice">Zonder verbinding kun je dit bekijken, maar niet opslaan.</p>
+        )}
+
+        <Field label="Naam">
+          {(id) => (
+            <input
+              id={id}
+              value={form.name}
+              maxLength={200}
+              autoComplete="off"
+              onChange={(event) => change({ name: event.target.value })}
+            />
+          )}
+        </Field>
+        {similar.length > 0 && (
+          <p className="hint">Bestaat al: {similar.map((other) => other.name).join(", ")}</p>
+        )}
+
+        <Field label="Andere namen" hint="Voor hetzelfde product, zoals uien bij ui.">
+          {(id) => (
+            <Names
+              id={id}
+              names={form.aliases}
+              placeholder="Andere naam"
+              without={[form.name]}
+              onChange={(aliases) => change({ aliases })}
+            />
+          )}
+        </Field>
+
+        <Field
+          label="Mag je vervangen door"
+          hint="Heb je dit niet in huis, dan kun je een recept ook hiermee maken."
+        >
+          {(id) => (
+            <Names
+              id={id}
+              names={form.substitutes}
+              placeholder="Bijvoorbeeld rode ui"
+              products={cookbook.products.filter((other) => other.id !== form.id)}
+              without={[form.name]}
+              onChange={(substitutes) => change({ substitutes })}
+            />
+          )}
+        </Field>
+
+        <Field label="Tellen in">
+          {(id) => (
+            <select
+              id={id}
+              value={form.unit}
+              onChange={(event) => change({ unit: event.target.value as BaseUnit })}
+            >
+              {BASE_UNITS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+
+        <h3>Verpakkingen</h3>
+        <p className="hint">Zo weet de app later hoeveel er in een blik of pak zit.</p>
+        {form.units.map((unit) => (
+          <div key={unit.key} className="fields unit">
+            <span>1</span>
+            <input
+              className="name"
+              aria-label="Verpakking"
+              placeholder="blik"
+              value={unit.name}
+              maxLength={30}
+              autoComplete="off"
+              onChange={(event) => setUnit(unit.key, { name: event.target.value })}
+            />
+            <span>=</span>
+            <input
+              className="quantity"
+              aria-label="Inhoud"
+              placeholder="400"
+              inputMode="decimal"
+              value={unit.amount}
+              maxLength={20}
+              onChange={(event) => setUnit(unit.key, { amount: event.target.value })}
+            />
+            <span>{form.unit}</span>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Verpakking weghalen"
+              onClick={() =>
+                change({ units: form.units.filter((other) => other.key !== unit.key) })
+              }
+            >
+              <Icon path={icons.close} />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="text"
+          onClick={() =>
+            change({ units: [...form.units, { key: newId(), name: "", amount: "" }] })
+          }
+        >
+          Verpakking toevoegen
+        </button>
+
+        {usedIn.length > 0 && (
+          <p className="hint spaced">Zit in: {usedIn.map((recipe) => recipe.name).join(", ")}</p>
+        )}
+        {product && usedIn.length === 0 && (
+          <p className="spaced">
+            <button
+              type="button"
+              className="text danger"
+              disabled={busy || state.status !== "online"}
+              onClick={() => void remove(product)}
+            >
+              Product verwijderen
+            </button>
+          </p>
+        )}
+      </main>
+    </div>
+  );
+}
