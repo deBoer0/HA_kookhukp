@@ -1,0 +1,300 @@
+import { useState } from "react";
+import { formatAmount } from "./amounts";
+import type { CookbookRows, Recipe } from "./model";
+import { Header, Icon, icons, NoData, useShell } from "./shell";
+
+/** What to tell when saving fails for a reason that is the same everywhere. */
+export const requestProblem = (code: string) =>
+  code === "offline"
+    ? "Geen verbinding met de server. Probeer het opnieuw zodra er weer verbinding is."
+    : code === "not_found"
+      ? "Dit bestaat niet meer op de server."
+      : "De server heeft dit geweigerd. Er is niets opgeslagen.";
+
+const normalize = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLocaleLowerCase("nl");
+
+/** Whether every word occurs in the name, an ingredient or its other names. */
+function matches(recipe: Recipe, words: string[], productText: Map<string, string>): boolean {
+  const text = [
+    normalize(recipe.name),
+    ...recipe.ingredients.map((line) => productText.get(line.product_id) ?? ""),
+  ].join("\n");
+  return words.every((word) => text.includes(word));
+}
+
+export function Recipes() {
+  const { state, navigate } = useShell();
+  const [search, setSearch] = useState("");
+  const { cookbook } = state;
+  const words = normalize(search).split(/\s+/).filter(Boolean);
+  const productText = new Map(
+    cookbook?.products.map((row) => [row.id, normalize([row.name, ...row.aliases].join("\n"))]),
+  );
+  const found = cookbook?.recipes.filter((recipe) => matches(recipe, words, productText)) ?? [];
+
+  return (
+    <>
+      <Header title="Recepten" />
+      <main>
+        {!cookbook && <NoData />}
+        {cookbook && (
+          <>
+            <div className="bar">
+              <button
+                type="button"
+                className="primary grow"
+                onClick={() => navigate({ page: "edit-recipe" })}
+              >
+                Nieuw recept
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => navigate({ page: "products" })}
+              >
+                Producten
+              </button>
+            </div>
+            {cookbook.recipes.length === 0 ? (
+              <p className="empty">Er staan nog geen recepten in. Begin met jullie favoriet.</p>
+            ) : (
+              <input
+                type="search"
+                className="search"
+                aria-label="Zoeken in recepten"
+                placeholder="Zoek op naam of ingrediënt"
+                value={search}
+                enterKeyHint="search"
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            )}
+            {cookbook.recipes.length > 0 && found.length === 0 && (
+              <p className="empty">Geen recept gevonden voor “{search.trim()}”.</p>
+            )}
+            {found.length > 0 && (
+              <ul aria-label="Recepten">
+                {found.map((recipe) => (
+                  <LinkRow
+                    key={recipe.id}
+                    title={recipe.name}
+                    details={[
+                      recipe.minutes && `${recipe.minutes} min`,
+                      servings(recipe.servings),
+                    ]}
+                    onClick={() => navigate({ page: "recipe", id: recipe.id })}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+interface LinkRowProps {
+  title: string;
+  details: (string | number | null | false)[];
+  onClick: () => void;
+}
+
+export function LinkRow({ title, details, onClick }: LinkRowProps) {
+  const text = details.filter(Boolean).join(" · ");
+  return (
+    <li>
+      <button type="button" className="toggle link" onClick={onClick}>
+        <span className="label">
+          <span className="product">{title}</span>
+          {text && <span className="person">{text}</span>}
+        </span>
+        <Icon path={icons.next} />
+      </button>
+    </li>
+  );
+}
+
+const servings = (count: number) => (count === 1 ? "1 portie" : `${count} porties`);
+
+export function RecipePage({ id }: { id: string }) {
+  const { state, sync, showToast, navigate, back } = useShell();
+  const recipe = state.cookbook?.recipes.find((row) => row.id === id);
+  const [wanted, setWanted] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!state.cookbook || !recipe) {
+    return (
+      <>
+        <Header title="Recept" withBack />
+        <main>
+          {state.cookbook ? <p className="empty">Dit recept is verwijderd.</p> : <NoData />}
+        </main>
+      </>
+    );
+  }
+
+  const setRemoved = (removed: boolean) =>
+    sync.request({ type: "kookhulp/recipe/set_removed", key: id, removed });
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await setRemoved(true);
+    } catch (err) {
+      showToast({ text: requestProblem((err as { code: string }).code) });
+      setBusy(false);
+      return;
+    }
+    back();
+    showToast({
+      text: `${recipe.name} verwijderd.`,
+      undo: () => {
+        setRemoved(false).catch((err: { code: string }) =>
+          showToast({ text: requestProblem(err.code) }),
+        );
+      },
+    });
+  };
+
+  const count = wanted ?? recipe.servings;
+  const steps = recipe.method
+    .split("\n")
+    .map((step) => step.trim().replace(/^\d+[.)]\s+/, ""))
+    .filter(Boolean);
+
+  return (
+    <>
+      <Header title={recipe.name} withBack>
+        {state.status === "online" ? (
+          <button
+            type="button"
+            className="icon"
+            aria-label="Recept wijzigen"
+            onClick={() => navigate({ page: "edit-recipe", id })}
+          >
+            <Icon path={icons.edit} />
+          </button>
+        ) : undefined}
+      </Header>
+      <main>
+        {(recipe.minutes || recipe.source) && (
+          <p className="meta">
+            {recipe.minutes && <span>{recipe.minutes} minuten</span>}
+            {recipe.source && <Source source={recipe.source} />}
+          </p>
+        )}
+
+        <div className="section-head">
+          <h2>Ingrediënten</h2>
+          <div className="stepper" role="group" aria-label="Aantal porties">
+            <button
+              type="button"
+              className="icon"
+              aria-label="Eén portie minder"
+              disabled={count <= 1}
+              onClick={() => setWanted(count - 1)}
+            >
+              <Icon path={icons.remove} />
+            </button>
+            <output>{servings(count)}</output>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Eén portie meer"
+              disabled={count >= 100}
+              onClick={() => setWanted(count + 1)}
+            >
+              <Icon path={icons.add} />
+            </button>
+          </div>
+        </div>
+        {count !== recipe.servings && (
+          <p className="scaled">
+            Omgerekend van {servings(recipe.servings)}. Tijden en stappen zijn niet aangepast.
+            <button type="button" className="text" onClick={() => setWanted(null)}>
+              Terugzetten
+            </button>
+          </p>
+        )}
+        <Ingredients recipe={recipe} cookbook={state.cookbook} factor={count / recipe.servings} />
+
+        <h2 className="spaced">Bereiding</h2>
+        {steps.length === 0 && <p className="hint">Er is geen bereiding ingevuld.</p>}
+        {steps.length === 1 && <p className="step">{steps[0]}</p>}
+        {steps.length > 1 && (
+          <ol>
+            {steps.map((step, index) => (
+              <li key={index}>{step}</li>
+            ))}
+          </ol>
+        )}
+
+        <button
+          type="button"
+          className="text danger spaced"
+          disabled={busy || state.status !== "online"}
+          onClick={() => void remove()}
+        >
+          Recept verwijderen
+        </button>
+      </main>
+    </>
+  );
+}
+
+function Source({ source }: { source: string }) {
+  let url: URL | undefined;
+  try {
+    url = new URL(source);
+  } catch {
+    // A cookbook or a person.
+  }
+  return url && /^https?:$/.test(url.protocol) ? (
+    <a href={url.href} target="_blank" rel="noopener noreferrer">
+      {url.hostname.replace(/^www\./, "")}
+    </a>
+  ) : (
+    <span>Bron: {source}</span>
+  );
+}
+
+interface IngredientsProps {
+  recipe: Recipe;
+  cookbook: CookbookRows;
+  factor: number;
+}
+
+function Ingredients({ recipe, cookbook, factor }: IngredientsProps) {
+  const products = new Map(cookbook.products.map((product) => [product.id, product]));
+  if (recipe.ingredients.length === 0) {
+    return <p className="hint">Er zijn geen ingrediënten ingevuld.</p>;
+  }
+  return (
+    <ul aria-label="Ingrediënten" className="ingredients">
+      {recipe.ingredients.map((line, index) => {
+        const product = products.get(line.product_id);
+        const others = (product?.substitutes ?? []).flatMap(
+          (other) => products.get(other)?.name ?? [],
+        );
+        const details = [
+          line.note,
+          line.optional && "mag je weglaten",
+          others.length > 0 && `kan ook met ${others.join(", ")}`,
+        ].filter(Boolean);
+        return (
+          <li key={index}>
+            <span className="measure">{formatAmount(line.amount, line.unit, factor)}</span>
+            <span className="label">
+              <span className="product">{product?.name ?? "Onbekend product"}</span>
+              {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

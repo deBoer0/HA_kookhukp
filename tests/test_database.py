@@ -2,11 +2,23 @@
 
 from collections.abc import Iterator
 from pathlib import Path
+import sqlite3
 from typing import Any
 
 import pytest
 
 from custom_components.kookhulp.database import Database
+
+VERSION_1 = """
+CREATE TABLE shopping_item (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+    quantity TEXT NOT NULL DEFAULT '', added_by TEXT, added_at REAL NOT NULL,
+    checked_by TEXT, checked_at REAL, removed_at REAL, rev INTEGER NOT NULL);
+CREATE TABLE applied_op (op_id TEXT PRIMARY KEY, item_ids TEXT NOT NULL);
+CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+INSERT INTO meta VALUES ('rev', 7);
+INSERT INTO shopping_item (id, name, added_at, rev) VALUES ('a', 'Melk', 1, 7);
+PRAGMA user_version = 1;
+"""
 
 
 @pytest.fixture
@@ -150,3 +162,18 @@ def test_newer_database_is_refused(database: Database, path: Path) -> None:
     database.close()
     with pytest.raises(RuntimeError, match="Update Kookhulp"):
         Database(path).open()
+
+
+def test_update_keeps_the_shopping_list(path: Path) -> None:
+    """A database of the first version gets recipes and loses nothing."""
+    path.parent.mkdir()
+    conn = sqlite3.connect(path)
+    conn.executescript(VERSION_1)
+    conn.close()
+
+    for _ in range(2):
+        database = Database(path)
+        database.open()
+        assert names(database) == ["Melk"]
+        assert database.cookbook.read() == {"products": [], "recipes": []}
+        database.close()

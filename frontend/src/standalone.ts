@@ -25,7 +25,7 @@ export async function connectStandalone(storage: Storage): Promise<Connection> {
     loadTokens: () => storage.loadTokens(),
   });
   // The login code works only once, so do not leave it in the address.
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(history.state, "", location.pathname);
 
   let auth;
   try {

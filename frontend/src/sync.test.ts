@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { type Connection, ERR_INVALID_AUTH } from "home-assistant-js-websocket";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Item, Op } from "./model";
+import type { CookbookRows, Item, Op, Recipe } from "./model";
 import { Storage } from "./storage";
 import { Sync } from "./sync";
 
@@ -9,6 +9,8 @@ import { Sync } from "./sync";
 class FakeServer {
   items = new Map<string, Item>();
   received: string[] = [];
+  cookbook: CookbookRows = { products: [], recipes: [] };
+  refuse?: unknown;
   rev = 0;
   mode: "ok" | "silent" | "loses-answer" | "not-loaded" = "ok";
   connected = true;
@@ -41,7 +43,16 @@ class FakeServer {
 
   /** The other phone changes something. */
   push(id: string, values: Partial<Item>) {
-    this.onEvent?.({ type: "changes", items: [this.put(id, values)] });
+    this.onEvent?.({
+      type: "changes",
+      items: [this.put(id, values)],
+      products: [],
+      recipes: [],
+    });
+  }
+
+  pushRecipes(...recipes: Recipe[]) {
+    this.onEvent?.({ type: "changes", items: [], products: [], recipes });
   }
 
   connection = {
@@ -57,12 +68,21 @@ class FakeServer {
         throw { code: "unknown_command" };
       }
       this.onEvent = callback;
-      callback({ type: "list", items: [...this.items.values()], users: { u1: "Rene" } });
+      callback({
+        type: "list",
+        items: [...this.items.values()],
+        users: { u1: "Rene" },
+        ...this.cookbook,
+      });
       return async () => {};
     },
-    sendMessagePromise: async ({ ops }: { ops: Op[] }) => {
+    sendMessagePromise: async ({ type, ops }: { type: string; ops: Op[] }) => {
       if (this.mode === "silent") {
         return new Promise(() => {});
+      }
+      if (type !== "kookhulp/shopping/apply") {
+        if (this.refuse) throw this.refuse;
+        return { products: [], recipes: [recipe("soep", 9)] };
       }
       const changed: Item[] = [];
       for (const op of ops) {
@@ -84,6 +104,21 @@ class FakeServer {
     Object.defineProperty(this.connection, "connected", { get: () => this.connected });
   }
 }
+
+const recipe = (name: string, rev: number, values: Partial<Recipe> = {}): Recipe => ({
+  id: name,
+  name,
+  servings: 4,
+  minutes: null,
+  method: "",
+  source: "",
+  ingredients: [],
+  added_by: null,
+  changed_by: null,
+  removed: false,
+  rev,
+  ...values,
+});
 
 let database = 0;
 let storage: Storage;
@@ -190,4 +225,42 @@ test("asks to log in, without losing changes", async () => {
   sync.change({ type: "add", id: "a", name: "Melk", quantity: "" });
   expect(names(sync)).toEqual(["Melk"]);
   await until(async () => expect(await storage.loadOutbox()).toHaveLength(1));
+});
+
+const recipes = (sync: Sync) => sync.getState().cookbook?.recipes.map((row) => row.name);
+const REMOVE = { type: "kookhulp/recipe/set_removed", key: "soep", removed: false } as const;
+
+test("shows recipes without a connection, with the last changes", async () => {
+  server.cookbook.recipes = [recipe("pasta", 1), recipe("Curry", 2), recipe("taart", 3)];
+  const before = start();
+  expect(before.getState().cookbook).toBeNull();
+  await until(() => expect(recipes(before)).toEqual(["Curry", "pasta", "taart"]));
+  server.pushRecipes(recipe("taart", 5, { removed: true }));
+  server.pushRecipes(recipe("taart", 4));
+  expect(recipes(before)).toEqual(["Curry", "pasta"]);
+
+  const after = start(async () => {
+    throw new Error("no network");
+  });
+  await until(() => expect(after.getState().status).toBe("offline"));
+  expect(recipes(after)).toEqual(["Curry", "pasta"]);
+  await expect(after.request(REMOVE)).rejects.toMatchObject({ code: "offline" });
+});
+
+test("tells why a recipe was not saved", async () => {
+  const sync = start();
+  await until(() => expect(sync.getState().status).toBe("online"));
+  await sync.request(REMOVE);
+  expect(recipes(sync)).toEqual(["soep"]);
+
+  server.refuse = { code: "conflict", message: "" };
+  await expect(sync.request(REMOVE)).rejects.toMatchObject({ code: "conflict" });
+  expect(sync.getState().status).toBe("online");
+  // The connection was lost.
+  server.refuse = 3;
+  await expect(sync.request(REMOVE)).rejects.toMatchObject({ code: "offline" });
+
+  server.mode = "silent";
+  await expect(sync.request(REMOVE)).rejects.toMatchObject({ code: "offline" });
+  expect(sync.getState().status).toBe("offline");
 });

@@ -1,12 +1,18 @@
 import { type Connection, ERR_INVALID_AUTH } from "home-assistant-js-websocket";
 import {
   applyOps,
+  byId,
+  byName,
   type Change,
+  type CookbookRequest,
+  type CookbookRows,
   type Item,
   type Items,
-  mergeItems,
+  mergeRows,
   newId,
   type Op,
+  type Product,
+  type Recipe,
 } from "./model";
 import type { Storage } from "./storage";
 
@@ -17,6 +23,8 @@ export interface State {
   loaded: boolean;
   status: Status;
   items: Item[];
+  /** In alphabetical order, or null if this phone never received them. */
+  cookbook: CookbookRows | null;
   users: Record<string, string>;
   /** Number of changes that the server does not have yet. */
   pending: number;
@@ -25,9 +33,17 @@ export interface State {
   problem: "storage" | "rejected" | null;
 }
 
-type ServerEvent =
-  | { type: "list"; items: Item[]; users: Record<string, string> }
-  | { type: "changes"; items: Item[] };
+type ServerEvent = CookbookRows & { items: Item[] } & (
+    | { type: "list"; users: Record<string, string> }
+    | { type: "changes" }
+  );
+
+/** Why a product or recipe was not saved. */
+export class RequestError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
 
 interface Options {
   /**
@@ -51,6 +67,9 @@ const BATCH_SIZE = 200;
  */
 export class Sync {
   private server: Items = new Map();
+  private products: ReadonlyMap<string, Product> = new Map();
+  private recipes: ReadonlyMap<string, Recipe> = new Map();
+  private cookbook: CookbookRows | null = null;
   private outbox: Op[] = [];
   private users: Record<string, string> = {};
   private lastSync: number | null = null;
@@ -73,7 +92,7 @@ export class Sync {
   private readonly retryDelay: number;
 
   constructor(
-    private storage: Storage,
+    readonly storage: Storage,
     private connect: () => Promise<Connection>,
     private options: Options,
   ) {
@@ -92,14 +111,20 @@ export class Sync {
 
   async start(): Promise<void> {
     try {
-      const [cached, outbox] = await Promise.all([
+      const [cached, cookbook, outbox] = await Promise.all([
         this.storage.loadCached(),
+        this.storage.loadCookbook(),
         this.storage.loadOutbox(),
       ]);
       if (cached) {
-        this.server = new Map(cached.items.map((item) => [item.id, item]));
+        this.server = byId(cached.items);
         this.users = cached.users;
         this.lastSync = cached.lastSync;
+      }
+      if (cookbook) {
+        this.products = byId(cookbook.products);
+        this.recipes = byId(cookbook.recipes);
+        this.cookbookChanged();
       }
       this.outbox = [...outbox, ...this.outbox];
     } catch (err) {
@@ -122,6 +147,52 @@ export class Sync {
     this.update();
     this.storage.addToOutbox(op).catch(this.storageFailed);
     void this.send();
+  }
+
+  /**
+   * Save or remove a product or recipe on the server. This does not wait for a
+   * connection, because two versions of a whole recipe cannot be combined.
+   */
+  async request(message: CookbookRequest): Promise<void> {
+    if (!this.connection || this.status !== "online") {
+      throw new RequestError("offline");
+    }
+    let changed: CookbookRows;
+    try {
+      changed = await this.withTimeout(
+        this.connection.sendMessagePromise<CookbookRows>({ ...message }),
+      );
+    } catch (err) {
+      if (err instanceof TimeoutError) {
+        this.connectionFailed();
+        throw new RequestError("offline");
+      }
+      const code = (err as { code?: unknown } | undefined)?.code;
+      // The library itself uses numbers, for example for a lost connection.
+      throw new RequestError(typeof code === "string" ? code : "offline");
+    }
+    this.mergeCookbook(changed);
+    this.update();
+  }
+
+  private mergeCookbook(changed: CookbookRows): void {
+    if (changed.products.length || changed.recipes.length) {
+      this.products = mergeRows(this.products, changed.products);
+      this.recipes = mergeRows(this.recipes, changed.recipes);
+      this.saveCookbook();
+    }
+  }
+
+  private saveCookbook(): void {
+    this.cookbookChanged();
+    this.storage.saveCookbook(this.cookbook!).catch(this.storageFailed);
+  }
+
+  private cookbookChanged(): void {
+    this.cookbook = {
+      products: [...this.products.values()].filter((row) => !row.removed).sort(byName),
+      recipes: [...this.recipes.values()].filter((row) => !row.removed).sort(byName),
+    };
   }
 
   private async openConnection(): Promise<void> {
@@ -191,11 +262,15 @@ export class Sync {
 
   private receive(event: ServerEvent): void {
     if (event.type === "list") {
-      this.server = new Map(event.items.map((item) => [item.id, item]));
+      this.server = byId(event.items);
+      this.products = byId(event.products);
+      this.recipes = byId(event.recipes);
+      this.saveCookbook();
       this.users = event.users;
       this.status = "online";
     } else {
-      this.server = mergeItems(this.server, event.items);
+      this.server = mergeRows(this.server, event.items);
+      this.mergeCookbook(event);
     }
     this.confirmCurrent();
     this.update();
@@ -216,7 +291,7 @@ export class Sync {
             ops: batch,
           }),
         );
-        this.server = mergeItems(this.server, result.items);
+        this.server = mergeRows(this.server, result.items);
         const sent = new Set(batch.map((op) => op.op_id));
         this.outbox = this.outbox.filter((op) => !sent.has(op.op_id));
         if (result.rejected.length) {
@@ -333,6 +408,7 @@ export class Sync {
       items: [...applyOps(this.server, this.outbox).values()]
         .filter((item) => !item.removed)
         .sort((a, b) => a.added_at - b.added_at),
+      cookbook: this.cookbook,
       users: this.users,
       pending: this.outbox.length,
       lastSync: this.lastSync,

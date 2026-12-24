@@ -1,0 +1,206 @@
+"""Tests for products and recipes."""
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import voluptuous as vol
+
+from custom_components.kookhulp.cookbook import (
+    SAVE_PRODUCT,
+    SAVE_RECIPE,
+    Cookbook,
+    RefusedError,
+)
+from custom_components.kookhulp.database import Database
+
+
+@pytest.fixture
+def cookbook(tmp_path: Path) -> Iterator[Cookbook]:
+    """Return an empty cookbook."""
+    database = Database(tmp_path / "kookhulp.db")
+    database.open()
+    yield database.cookbook
+    database.close()
+
+
+def ingredient(product_id: str, **values: Any) -> dict[str, Any]:
+    """Return an ingredient."""
+    return {
+        "product_id": product_id,
+        "amount": 1,
+        "unit": "stuks",
+        "note": "",
+        "optional": False,
+        **values,
+    }
+
+
+def recipe(
+    key: str = "soep",
+    base_rev: int = 0,
+    new: dict[str, str] | None = None,
+    **values: Any,
+) -> dict[str, Any]:
+    """Return a message that saves a recipe. New is a map of ids to names."""
+    data: dict[str, Any] = vol.Schema(SAVE_RECIPE)(
+        {
+            "key": key,
+            "base_rev": base_rev,
+            "recipe": {
+                "name": "Soep",
+                "servings": 4,
+                "minutes": 30,
+                "method": "Koken",
+                "source": "",
+                "ingredients": [ingredient(product_id) for product_id in new or {}],
+                **values,
+            },
+            "new_products": [
+                {"id": product_id, "name": name, "unit": "stuks"}
+                for product_id, name in (new or {}).items()
+            ],
+        }
+    )
+    return data
+
+
+def product(
+    key: str,
+    name: str,
+    base_rev: int = 0,
+    new: dict[str, str] | None = None,
+    **values: Any,
+) -> dict[str, Any]:
+    """Return a message that saves a product."""
+    data: dict[str, Any] = vol.Schema(SAVE_PRODUCT)(
+        {
+            "key": key,
+            "base_rev": base_rev,
+            "product": {"name": name, "unit": "stuks", **values},
+            "new_products": [
+                {"id": product_id, "name": name, "unit": "stuks"}
+                for product_id, name in (new or {}).items()
+            ],
+        }
+    )
+    return data
+
+
+def refused(code: str) -> Any:
+    """Expect a refusal with this code."""
+    return pytest.raises(RefusedError, check=lambda err: err.code == code)
+
+
+def test_save_and_read(cookbook: Cookbook) -> None:
+    """Everything that was entered comes back."""
+    ingredients = [
+        ingredient("ui", amount=1.5, note="gesnipperd"),
+        ingredient("zout", amount=None, unit="", optional=True),
+    ]
+    changes = cookbook.save_recipe(
+        recipe(new={"ui": "Ui", "zout": "Zout"}, ingredients=ingredients), "rene"
+    )
+    assert cookbook.read() == changes
+    [saved] = changes["recipes"]
+    assert saved["ingredients"] == ingredients
+    assert (saved["name"], saved["servings"], saved["minutes"]) == ("Soep", 4, 30)
+    assert (saved["added_by"], saved["changed_by"]) == ("rene", "rene")
+
+
+def test_second_save_does_not_wipe_out_the_first(cookbook: Cookbook) -> None:
+    """Whoever saves second gets a message, and nothing changes."""
+    [first] = cookbook.save_recipe(recipe(), "rene")["recipes"]
+    [second] = cookbook.save_recipe(
+        recipe(base_rev=first["rev"], name="Uiensoep"), "ander"
+    )["recipes"]
+    assert (second["added_by"], second["changed_by"]) == ("rene", "ander")
+
+    with refused("conflict"):
+        cookbook.save_recipe(
+            recipe(base_rev=first["rev"], name="Preisoep", new={"p": "Prei"}), "rene"
+        )
+    assert cookbook.read() == {"products": [], "recipes": [second]}
+
+
+def test_resend_after_lost_answer(cookbook: Cookbook) -> None:
+    """The phone sends new product ids, because it does not know the first ones."""
+    first = cookbook.save_recipe(recipe(new={"ui-1": "Ui"}), "rene")
+    again = cookbook.save_recipe(recipe(new={"ui-2": "ui"}), "rene")
+    assert again["recipes"] == first["recipes"]
+    assert cookbook.read() == first
+
+
+def test_new_product_that_exists_is_reused(cookbook: Cookbook) -> None:
+    """Both phones can add the same product, also under another name."""
+    cookbook.save_product(product("ui", "Ui", aliases=["Uien"]), "ander")
+    changes = cookbook.save_recipe(recipe(new={"x": "uien"}), "rene")
+    assert changes["products"] == []
+    assert changes["recipes"][0]["ingredients"][0]["product_id"] == "ui"
+
+
+def test_unknown_product_is_refused(cookbook: Cookbook) -> None:
+    """A recipe cannot refer to nothing."""
+    with refused("not_found"):
+        cookbook.save_recipe(recipe(ingredients=[ingredient("weg")]), "rene")
+    assert cookbook.read()["recipes"] == []
+
+
+def test_aliases_and_substitutes(cookbook: Cookbook) -> None:
+    """Rode ui can replace ui, but not the other way around."""
+    changes = cookbook.save_product(
+        product(
+            "ui",
+            "Ui",
+            new={"rood": "Rode ui"},
+            aliases=["Uien", "uien", "ui"],
+            substitutes=["rood", "rood", "ui"],
+            units=[{"name": "net", "amount": 10}],
+        ),
+        "rene",
+    )
+    products = {item["id"]: item for item in changes["products"]}
+    assert products["ui"]["aliases"] == ["Uien"]
+    assert products["ui"]["substitutes"] == ["rood"]
+    assert products["ui"]["units"] == [{"name": "net", "amount": 10}]
+    assert products["rood"]["substitutes"] == []
+
+
+def test_name_leads_to_one_product(cookbook: Cookbook) -> None:
+    """A name cannot be used again, not even as another name."""
+    cookbook.save_product(product("ui", "Ui", aliases=["Uien"]), "rene")
+    cookbook.save_product(product("prei", "Prei"), "rene")
+    before = cookbook.read()
+    for message in (
+        product("x", "ui"),
+        product("x", "UIEN"),
+        product("x", "Sjalot", aliases=["prei"]),
+        product("x", "Sjalot", new={"y": "Sjalot"}, substitutes=["y"]),
+    ):
+        with refused("name_taken"):
+            cookbook.save_product(message, "rene")
+    assert cookbook.read() == before
+
+
+def test_remove_and_restore(cookbook: Cookbook) -> None:
+    """A product stays for as long as a recipe needs it."""
+    cookbook.save_recipe(recipe(new={"ui": "Ui"}), "rene")
+    with refused("in_use"):
+        cookbook.set_product_removed({"key": "ui", "removed": True}, "rene")
+
+    cookbook.set_recipe_removed({"key": "soep", "removed": True}, "rene")
+    cookbook.set_product_removed({"key": "ui", "removed": True}, "rene")
+    assert cookbook.read() == {"products": [], "recipes": []}
+
+    changes = cookbook.set_recipe_removed({"key": "soep", "removed": False}, "rene")
+    assert [item["id"] for item in changes["products"]] == ["ui"]
+    assert cookbook.read() == changes
+
+
+def test_change_of_removed_recipe_is_refused(cookbook: Cookbook) -> None:
+    """The other person removed it while it was being edited."""
+    [saved] = cookbook.save_recipe(recipe(), "rene")["recipes"]
+    cookbook.set_recipe_removed({"key": "soep", "removed": True}, "ander")
+    with refused("conflict"):
+        cookbook.save_recipe(recipe(base_rev=saved["rev"], name="Nieuw"), "rene")

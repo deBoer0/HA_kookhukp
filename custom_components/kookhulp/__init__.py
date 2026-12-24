@@ -1,4 +1,4 @@
-"""Kookhulp: a shared shopping list that also works without a connection."""
+"""Kookhulp: a shared shopping list and recipes, also without a connection."""
 
 from pathlib import Path
 

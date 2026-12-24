@@ -1,0 +1,494 @@
+"""Products and recipes.
+
+Like the rest of the database, everything here blocks and runs in the executor.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import TYPE_CHECKING, Any
+
+import voluptuous as vol
+
+from .validation import ID, NAME
+
+if TYPE_CHECKING:
+    from .database import Database
+
+SCHEMA = """
+CREATE TABLE product (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    removed_at REAL,
+    rev INTEGER NOT NULL
+);
+CREATE TABLE product_unit (
+    product_id TEXT NOT NULL REFERENCES product (id),
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    amount REAL NOT NULL,
+    PRIMARY KEY (product_id, position)
+);
+CREATE TABLE product_alias (
+    product_id TEXT NOT NULL REFERENCES product (id),
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (product_id, position)
+);
+CREATE TABLE product_substitute (
+    product_id TEXT NOT NULL REFERENCES product (id),
+    position INTEGER NOT NULL,
+    substitute_id TEXT NOT NULL REFERENCES product (id),
+    PRIMARY KEY (product_id, position)
+);
+CREATE TABLE recipe (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    servings INTEGER NOT NULL,
+    minutes INTEGER,
+    method TEXT NOT NULL,
+    source TEXT NOT NULL,
+    added_by TEXT,
+    added_at REAL NOT NULL,
+    changed_by TEXT,
+    changed_at REAL NOT NULL,
+    removed_at REAL,
+    rev INTEGER NOT NULL
+);
+CREATE TABLE recipe_ingredient (
+    recipe_id TEXT NOT NULL REFERENCES recipe (id),
+    position INTEGER NOT NULL,
+    product_id TEXT NOT NULL REFERENCES product (id),
+    amount REAL,
+    unit TEXT NOT NULL,
+    note TEXT NOT NULL,
+    optional INTEGER NOT NULL,
+    PRIMARY KEY (recipe_id, position)
+);
+CREATE INDEX recipe_ingredient_product ON recipe_ingredient (product_id);
+"""
+
+_AMOUNT = vol.All(vol.Any(int, float), vol.Range(min=0, min_included=False, max=1e6))
+_UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
+_REV = vol.All(int, vol.Range(min=0))
+
+_PRODUCT_FIELDS = {
+    vol.Required("name"): NAME,
+    # Everything about a product is counted in this unit.
+    vol.Required("unit"): vol.In(["g", "ml", "stuks"]),
+    # Other ways to express an amount, such as 1 blik = 400 g.
+    vol.Optional("units", default=list): vol.All(
+        [{vol.Required("name"): _UNIT_NAME, vol.Required("amount"): _AMOUNT}],
+        vol.Length(max=20),
+    ),
+    # Other names for the same product, such as uien for ui.
+    vol.Optional("aliases", default=list): vol.All([NAME], vol.Length(max=50)),
+    # Products that may take its place in a recipe, such as rode ui for ui. This
+    # does not work the other way around: a recipe with rode ui needs rode ui.
+    vol.Optional("substitutes", default=list): vol.All([ID], vol.Length(max=50)),
+}
+_NEW_PRODUCTS = vol.All(
+    [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
+)
+
+# "key" is the id: in a message, "id" is the number of the message itself.
+# base_rev is the version that the user started from, or 0 for something new.
+SAVE_PRODUCT = {
+    vol.Required("key"): ID,
+    vol.Required("base_rev"): _REV,
+    vol.Required("product"): _PRODUCT_FIELDS,
+    # Substitutes that did not exist yet.
+    vol.Optional("new_products", default=list): _NEW_PRODUCTS,
+}
+SAVE_RECIPE = {
+    vol.Required("key"): ID,
+    vol.Required("base_rev"): _REV,
+    vol.Required("recipe"): {
+        vol.Required("name"): NAME,
+        vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
+        vol.Required("minutes"): vol.Any(None, vol.All(int, vol.Range(1, 10000))),
+        vol.Required("method"): vol.All(str, vol.Strip, vol.Length(max=20000)),
+        vol.Required("source"): vol.All(str, vol.Strip, vol.Length(max=500)),
+        vol.Required("ingredients"): vol.All(
+            [
+                {
+                    vol.Required("product_id"): ID,
+                    vol.Required("amount"): vol.Any(None, _AMOUNT),
+                    vol.Required("unit"): vol.Any("", _UNIT_NAME),
+                    vol.Required("note"): vol.All(str, vol.Strip, vol.Length(max=200)),
+                    vol.Required("optional"): bool,
+                }
+            ],
+            vol.Length(max=100),
+        ),
+    },
+    # Products in the recipe that did not exist yet.
+    vol.Optional("new_products", default=list): _NEW_PRODUCTS,
+}
+SET_REMOVED = {vol.Required("key"): ID, vol.Required("removed"): bool}
+
+type Changes = dict[str, list[dict[str, Any]]]
+
+
+class RefusedError(Exception):
+    """A change that cannot be made. The app explains the code to the user."""
+
+    def __init__(self, code: str, message: str) -> None:
+        """Initialize."""
+        super().__init__(message)
+        self.code = code
+
+
+class Cookbook:
+    """The products and recipes in the database.
+
+    A phone sends a whole recipe or product at once, with the version that the
+    user started from. If someone else saved a newer version in the meantime,
+    the change is refused instead of wiping out theirs.
+    """
+
+    def __init__(self, database: Database) -> None:
+        """Initialize."""
+        self._db = database
+
+    def read(self) -> Changes:
+        """Return all products and recipes that have not been removed."""
+        return {
+            "products": self._read("product", self._product),
+            "recipes": self._read("recipe", self._recipe),
+        }
+
+    def save_product(self, data: dict[str, Any], user_id: str | None) -> Changes:
+        """Add or replace a product, together with its new substitutes."""
+        product_id = data["key"]
+        with self._db.transaction():
+            missing, ids = self._match_new_products(data["new_products"])
+            product = {
+                **data["product"],
+                "aliases": _unique_names(data["product"]),
+                "substitutes": [
+                    key
+                    for key in dict.fromkeys(
+                        ids.get(key, key) for key in data["product"]["substitutes"]
+                    )
+                    if key != product_id
+                ],
+            }
+            current = self._product(product_id)
+            if not self._must_write(current, product, data["base_rev"]):
+                return {"products": [current], "recipes": []}
+            self._check_names(product_id, product)
+            self._write_new_products(missing)
+            self._write_product(product_id, product)
+            restored = self._restore_products(product["substitutes"])
+            # Only now, because a new substitute can have the same name.
+            self._check_names(product_id, product)
+            return {
+                "products": self._products([*missing, *restored, product_id]),
+                "recipes": [],
+            }
+
+    def set_product_removed(self, data: dict[str, Any], user_id: str | None) -> Changes:
+        """Remove or restore a product."""
+        product_id = data["key"]
+        with self._db.transaction():
+            product = self._existing(self._product(product_id))
+            if data["removed"]:
+                used = self._db.conn.execute(
+                    "SELECT 1 FROM recipe_ingredient JOIN recipe ON recipe.id = "
+                    "recipe_id WHERE product_id = ? AND removed_at IS NULL",
+                    (product_id,),
+                ).fetchone()
+                if used:
+                    raise RefusedError("in_use", "A recipe uses this product")
+            else:
+                self._check_names(product_id, product)
+            self._set_removed("product", product_id, data["removed"])
+            return {"products": [self._product(product_id)], "recipes": []}
+
+    def save_recipe(self, data: dict[str, Any], user_id: str | None) -> Changes:
+        """Add or replace a recipe, together with its new products."""
+        recipe_id = data["key"]
+        with self._db.transaction():
+            missing, ids = self._match_new_products(data["new_products"])
+            recipe = {
+                **data["recipe"],
+                "ingredients": [
+                    {
+                        **ingredient,
+                        "product_id": ids.get(
+                            ingredient["product_id"], ingredient["product_id"]
+                        ),
+                    }
+                    for ingredient in data["recipe"]["ingredients"]
+                ],
+            }
+
+            current = self._recipe(recipe_id)
+            if not self._must_write(current, recipe, data["base_rev"]):
+                return {"products": [], "recipes": [current]}
+
+            self._write_new_products(missing)
+            restored = self._restore_products(
+                ingredient["product_id"] for ingredient in recipe["ingredients"]
+            )
+            self._write_recipe(recipe_id, recipe, user_id)
+            return {
+                "products": self._products([*missing, *restored]),
+                "recipes": [self._recipe(recipe_id)],
+            }
+
+    def set_recipe_removed(self, data: dict[str, Any], user_id: str | None) -> Changes:
+        """Remove or restore a recipe."""
+        recipe_id = data["key"]
+        with self._db.transaction():
+            recipe = self._existing(self._recipe(recipe_id))
+            restored: list[str] = []
+            if not data["removed"]:
+                restored = self._restore_products(
+                    ingredient["product_id"] for ingredient in recipe["ingredients"]
+                )
+            self._set_removed("recipe", recipe_id, data["removed"])
+            return {
+                "products": self._products(restored),
+                "recipes": [self._recipe(recipe_id)],
+            }
+
+    def _match_new_products(
+        self, products: list[dict[str, Any]]
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+        """Return the products to add, and by which id each of them is known.
+
+        The other phone may have added the same product in the meantime.
+        """
+        ids_by_name = self._ids_by_name()
+        missing: dict[str, dict[str, Any]] = {}
+        ids: dict[str, str] = {}
+        for product in products:
+            name = _key(product["name"])
+            if name not in ids_by_name:
+                ids_by_name[name] = product["id"]
+                missing[product["id"]] = product
+            ids[product["id"]] = ids_by_name[name]
+        return missing, ids
+
+    def _write_new_products(self, products: dict[str, dict[str, Any]]) -> None:
+        for product_id, product in products.items():
+            if self._product(product_id) is not None:
+                raise RefusedError("conflict", "This product id is in use")
+            # A product that is added on the side only has a name and a unit.
+            self._write_product(
+                product_id, {**product, "aliases": [], "substitutes": []}
+            )
+
+    def _check_names(self, product_id: str, product: dict[str, Any]) -> None:
+        """Refuse a name that already leads to another product."""
+        ids_by_name = self._ids_by_name(besides=product_id)
+        for name in [product["name"], *product["aliases"]]:
+            if _key(name) in ids_by_name:
+                raise RefusedError("name_taken", f"Another product is called {name}")
+
+    @staticmethod
+    def _must_write(
+        current: dict[str, Any] | None, wanted: dict[str, Any], base_rev: int
+    ) -> bool:
+        """Return False if a phone resends what was saved before."""
+        if current is None:
+            if base_rev:
+                raise RefusedError("not_found", "This does not exist")
+            return True
+        if not current["removed"] and all(
+            current[key] == value for key, value in wanted.items()
+        ):
+            return False
+        if current["rev"] != base_rev:
+            raise RefusedError("conflict", "Someone else changed this")
+        return True
+
+    @staticmethod
+    def _existing(row: dict[str, Any] | None) -> dict[str, Any]:
+        if row is None:
+            raise RefusedError("not_found", "This does not exist")
+        return row
+
+    def _restore_products(self, product_ids: Any) -> list[str]:
+        """Bring back removed products that a recipe needs."""
+        restored = []
+        for product_id in dict.fromkeys(product_ids):
+            if self._existing(self._product(product_id))["removed"]:
+                self._set_removed("product", product_id, False)
+                restored.append(product_id)
+        return restored
+
+    def _ids_by_name(self, besides: str | None = None) -> dict[str, str]:
+        rows = self._db.conn.execute(
+            "SELECT product_id, alias.name FROM product_alias AS alias "
+            "JOIN product ON product.id = product_id WHERE removed_at IS NULL "
+            "UNION ALL SELECT id, name FROM product WHERE removed_at IS NULL"
+        )
+        return {
+            _key(row["name"]): row["product_id"]
+            for row in rows
+            if row["product_id"] != besides
+        }
+
+    def _set_removed(self, table: str, row_id: str, removed: bool) -> None:
+        self._db.conn.execute(
+            f"UPDATE {table} SET removed_at = ?, rev = ? WHERE id = ?",  # noqa: S608
+            (time.time() if removed else None, self._db.next_rev(), row_id),
+        )
+
+    def _write_product(self, product_id: str, product: dict[str, Any]) -> None:
+        conn = self._db.conn
+        conn.execute(
+            "INSERT INTO product (id, name, unit, rev) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET name = excluded.name, "
+            "unit = excluded.unit, rev = excluded.rev, removed_at = NULL",
+            (product_id, product["name"], product["unit"], self._db.next_rev()),
+        )
+        for table in ("product_unit", "product_alias", "product_substitute"):
+            conn.execute(
+                f"DELETE FROM {table} WHERE product_id = ?",  # noqa: S608
+                (product_id,),
+            )
+        conn.executemany(
+            "INSERT INTO product_unit VALUES (?, ?, ?, ?)",
+            [
+                (product_id, position, unit["name"], unit["amount"])
+                for position, unit in enumerate(product["units"])
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO product_alias VALUES (?, ?, ?)",
+            [(product_id, *alias) for alias in enumerate(product["aliases"])],
+        )
+        conn.executemany(
+            "INSERT INTO product_substitute VALUES (?, ?, ?)",
+            [(product_id, *other) for other in enumerate(product["substitutes"])],
+        )
+
+    def _write_recipe(
+        self, recipe_id: str, recipe: dict[str, Any], user_id: str | None
+    ) -> None:
+        conn = self._db.conn
+        now = time.time()
+        conn.execute(
+            "INSERT INTO recipe (id, name, servings, minutes, method, source, "
+            "added_by, added_at, changed_by, changed_at, rev) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET name = excluded.name, "
+            "servings = excluded.servings, minutes = excluded.minutes, "
+            "method = excluded.method, source = excluded.source, "
+            "changed_by = excluded.changed_by, changed_at = excluded.changed_at, "
+            "rev = excluded.rev",
+            (
+                recipe_id,
+                recipe["name"],
+                recipe["servings"],
+                recipe["minutes"],
+                recipe["method"],
+                recipe["source"],
+                user_id,
+                now,
+                user_id,
+                now,
+                self._db.next_rev(),
+            ),
+        )
+        conn.execute("DELETE FROM recipe_ingredient WHERE recipe_id = ?", (recipe_id,))
+        conn.executemany(
+            "INSERT INTO recipe_ingredient VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    recipe_id,
+                    position,
+                    ingredient["product_id"],
+                    ingredient["amount"],
+                    ingredient["unit"],
+                    ingredient["note"],
+                    ingredient["optional"],
+                )
+                for position, ingredient in enumerate(recipe["ingredients"])
+            ],
+        )
+
+    def _read(self, table: str, read_one: Any) -> list[dict[str, Any]]:
+        rows = self._db.conn.execute(
+            f"SELECT id FROM {table} WHERE removed_at IS NULL"  # noqa: S608
+        ).fetchall()
+        return [read_one(row["id"]) for row in rows]
+
+    def _products(self, ids: list[str]) -> list[dict[str, Any]]:
+        return [self._existing(self._product(key)) for key in dict.fromkeys(ids)]
+
+    def _product(self, product_id: str) -> dict[str, Any] | None:
+        conn = self._db.conn
+        row = conn.execute(
+            "SELECT * FROM product WHERE id = ?", (product_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        units = conn.execute(
+            "SELECT name, amount FROM product_unit WHERE product_id = ? "
+            "ORDER BY position",
+            (product_id,),
+        )
+        aliases = conn.execute(
+            "SELECT name FROM product_alias WHERE product_id = ? ORDER BY position",
+            (product_id,),
+        )
+        substitutes = conn.execute(
+            "SELECT substitute_id FROM product_substitute WHERE product_id = ? "
+            "ORDER BY position",
+            (product_id,),
+        )
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "unit": row["unit"],
+            "units": [dict(unit) for unit in units],
+            "aliases": [alias["name"] for alias in aliases],
+            "substitutes": [other["substitute_id"] for other in substitutes],
+            "removed": row["removed_at"] is not None,
+            "rev": row["rev"],
+        }
+
+    def _recipe(self, recipe_id: str) -> dict[str, Any] | None:
+        conn = self._db.conn
+        row = conn.execute("SELECT * FROM recipe WHERE id = ?", (recipe_id,)).fetchone()
+        if row is None:
+            return None
+        ingredients = conn.execute(
+            "SELECT product_id, amount, unit, note, optional FROM recipe_ingredient "
+            "WHERE recipe_id = ? ORDER BY position",
+            (recipe_id,),
+        )
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "servings": row["servings"],
+            "minutes": row["minutes"],
+            "method": row["method"],
+            "source": row["source"],
+            "ingredients": [
+                {**ingredient, "optional": bool(ingredient["optional"])}
+                for ingredient in map(dict, ingredients)
+            ],
+            "added_by": row["added_by"],
+            "changed_by": row["changed_by"],
+            "removed": row["removed_at"] is not None,
+            "rev": row["rev"],
+        }
+
+
+def _key(name: str) -> str:
+    """Return what makes two product names the same."""
+    return name.strip().casefold()
+
+
+def _unique_names(product: dict[str, Any]) -> list[str]:
+    """Return the aliases without doubles and without the name itself."""
+    unique = {_key(alias): alias for alias in reversed(product["aliases"])}
+    unique.pop(_key(product["name"]), None)
+    return list(reversed(unique.values()))
