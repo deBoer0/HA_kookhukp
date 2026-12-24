@@ -12,6 +12,7 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - In de planning kies je per dag wat jullie eten, met een recept of alleen een naam. “Lijst maken” zet wat daarvoor nodig is op de boodschappenlijst, samen met wat jullie elke week kopen.
 - Een product kan maten hebben, zoals 350 g en 600 g. De laatst gekozen maat staat de volgende keer klaar.
 - Bij Voorraad zie je wat er in de kast, koelkast en vriezer ligt. Je vult het zelf aan, of via “Opruimen” na het boodschappen doen. “Gekookt” boekt de ingrediënten af. Dit kan allemaal ook zonder bereik.
+- Bij het inplannen staan bovenaan de recepten waarvoor het meeste al in huis is, met wat er nog ontbreekt. Wat voor een andere geplande maaltijd nodig is, telt niet mee.
 - “Lijst maken” en de planning houden rekening met de voorraad. Per product stel je in of het vanzelf op de boodschappenlijst komt, bijvoorbeeld als de laatste verpakking opengaat.
 - Moet er iets uit de vriezer voor een geplande maaltijd, dan krijgen de telefoons op tijd een melding met de knop “Ligt eruit”.
 - Een product kan andere namen hebben (uien is ook ui) en vervangers (rode ui mag in plaats van ui).
