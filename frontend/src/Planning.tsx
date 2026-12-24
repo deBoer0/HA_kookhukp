@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { allocate, allocateInOrder, findThaws, type Line, type Thaw } from "./allocation";
 import { type Purchase } from "./amounts";
 import { addDays, daysBetween, longDay, mondayOf, shortDay, today, weekTitle } from "./dates";
@@ -21,6 +21,7 @@ import { requestProblem, servings, Stepper } from "./Recipes";
 import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
 import { familyOf, mainRecipes, usualVariant } from "./variants";
 import { formatRounded, formatTotal, isLastOpened, totalOf } from "./lots";
+import { suggest, type Suggestion } from "./suggestions";
 import { ThawLine, ThawTime, thawDeadline, thawNames } from "./thaw";
 
 const SLOTS: [Slot, string][] = [
@@ -277,6 +278,22 @@ interface MealFormProps {
 
 type Dish = Pick<Meal, "recipe_id" | "name">;
 
+/** More than this pushes the other recipes too far down. */
+const SUGGESTIONS = 5;
+
+function suggestionText({ missing, present, total, tooLate }: Suggestion): string {
+  const [names, rest] = [missing.slice(0, 4), missing.length - 4];
+  return [
+    missing.length
+      ? `${present} van ${total} in huis, nog nodig: ${names.join(", ")}${rest > 0 ? ` en nog ${rest}` : ""}`
+      : "Alles in huis",
+    tooLate &&
+      `${tooLate.parts.map(({ product }) => product.name).join(", ")} ontdooit niet meer op tijd`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function MealForm({ meal, start, cookbook }: MealFormProps) {
   const { state, sync, showToast, navigate, back } = useShell();
   const [id] = useState(() => meal?.id ?? newId());
@@ -328,6 +345,19 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
     }).find((row) => row.meal.id === id);
 
   const typed = search.trim();
+  const hasDish = dish !== null;
+  const suggestions = useMemo(
+    () =>
+      hasDish || !cookbook.stock.length
+        ? []
+        : suggest(
+            cookbook,
+            { id, date: day || today(), slot },
+            (row) => count ?? latest?.servings ?? row.servings,
+          ),
+    [hasDish, cookbook, id, day, slot, count, latest?.servings],
+  );
+  const [allShown, setAllShown] = useState(false);
   const found = (typed ? cookbook.recipes : mainRecipes(cookbook.recipes)).filter((row) =>
     row.name.toLocaleLowerCase("nl").includes(typed.toLocaleLowerCase("nl")),
   );
@@ -515,6 +545,33 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                 />
               )}
             </Field>
+            {!typed && suggestions.length > 0 && (
+              <>
+                <h2 className="spaced">Goed te maken met wat er in huis is</h2>
+                <ul className="choices" aria-label="Suggesties">
+                  {suggestions.slice(0, allShown ? undefined : SUGGESTIONS).map((suggestion) => (
+                    <li key={suggestion.recipe.id}>
+                      <button
+                        type="button"
+                        className="toggle"
+                        onClick={() => choose(suggestion.recipe)}
+                      >
+                        <span className="label">
+                          <span className="product">{suggestion.recipe.name}</span>
+                          <span className="person">{suggestionText(suggestion)}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!allShown && suggestions.length > SUGGESTIONS && (
+                  <button type="button" className="text" onClick={() => setAllShown(true)}>
+                    Meer suggesties
+                  </button>
+                )}
+                <h2 className="spaced">Alle recepten</h2>
+              </>
+            )}
             <ul className="choices" aria-label="Recepten">
               {typed && (
                 <li>
