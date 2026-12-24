@@ -501,11 +501,13 @@
   padding: 12px;
 }
 
-.app .editing form > * + * {
+.app .editing form > * + *,
+.app .add-line > * + * {
   margin-top: 8px;
 }
 
-.app .editing select {
+.app .editing select,
+.app .add-line select {
   flex: 1;
 }
 
@@ -531,6 +533,9 @@
 
 .app .add-line {
   margin-top: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
 }
 
 .app .field > label {
