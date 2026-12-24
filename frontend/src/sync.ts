@@ -34,8 +34,7 @@ export interface State {
 }
 
 type ServerEvent = CookbookRows & { items: Item[] } & (
-    | { type: "list"; users: Record<string, string> }
-    | { type: "changes" }
+    { type: "list"; users: Record<string, string> } | { type: "changes" }
   );
 
 /** Why a product or recipe was not saved. */
@@ -67,7 +66,8 @@ const toMaps = (rows: Partial<CookbookRows>): RowMaps => ({
   products: byId(
     (rows.products ?? []).map((product) => ({
       // A phone can also have saved products from before there was a stock.
-      ...{ counted: true, reorder: "never", minimum: null, thaw_hours: null, last_place: null },
+      ...{ always_there: false, counted: true, reorder: "never", minimum: null },
+      ...{ thaw_hours: null, last_place: null },
       ...product,
     })),
   ),

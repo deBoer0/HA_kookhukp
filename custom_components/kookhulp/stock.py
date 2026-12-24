@@ -317,7 +317,8 @@ class Stock:
     def _is_low(self, product_id: str) -> bool:
         """Return whether it is time to buy this, as the user has set it."""
         row = self._db.conn.execute(
-            "SELECT reorder, minimum FROM product WHERE id = ? AND removed_at IS NULL",
+            "SELECT reorder, minimum FROM product "
+            "WHERE id = ? AND removed_at IS NULL AND NOT always_there",
             (product_id,),
         ).fetchone()
         if row is None or row["reorder"] == "never":

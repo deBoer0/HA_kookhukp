@@ -18,10 +18,14 @@ import {
   type Settings,
 } from "./model";
 import { usualSize } from "./needs";
+import { flatten } from "./parts";
 
 export interface Line {
   product: Product;
+  /** Which one of the flattened ingredients of the recipe this is. */
+  index: number;
   ingredient: Ingredient;
+  optional: boolean;
   /** In the unit of the product, or null if we cannot tell. */
   needed: number | null;
   missing: number | null;
@@ -97,15 +101,16 @@ export function allocateInOrder(
     const lines: Line[] = [];
     result.set(meal.id, lines);
     const recipe = meal.recipe_id ? recipesById.get(meal.recipe_id) : undefined;
-    for (const ingredient of recipe?.ingredients ?? []) {
-      const product = productsById.get(ingredient.product_id);
-      if (!recipe || !product) {
+    const ingredients = recipe ? flatten(recipe, meal.servings / recipe.servings, recipesById) : [];
+    for (const [index, { ingredient, factor, optional }] of ingredients.entries()) {
+      const product = productsById.get(ingredient.product_id ?? "");
+      if (!product) {
         continue;
       }
-      const needed = neededAmount(ingredient, meal.servings / recipe.servings, product);
-      let missing = needed;
+      const needed = neededAmount(ingredient, factor, product);
+      let missing = product.always_there ? 0 : needed;
       const takes: Line["takes"] = [];
-      for (const lot of candidates(product, productsById, lots)) {
+      for (const lot of product.always_there ? [] : candidates(product, productsById, lots)) {
         const available = left.get(lot.id)!;
         if (available <= 1e-6) {
           continue;
@@ -127,7 +132,7 @@ export function allocateInOrder(
         missing -= amount;
         takes.push({ lot, amount });
       }
-      lines.push({ product, ingredient, needed, missing, takes });
+      lines.push({ product, index, ingredient, optional, needed, missing, takes });
     }
   }
   return result;
@@ -164,11 +169,11 @@ export function findThaws(cookbook: CookbookRows, now = new Date()): Thaw[] {
   return ahead.flatMap((meal) => {
     const parts = new Map<string, Thaw["parts"][number]>();
     let longest = 0;
-    for (const { ingredient, takes } of allocated.get(meal.id)!) {
+    for (const { optional, takes } of allocated.get(meal.id)!) {
       for (const { lot, amount } of takes) {
         const product = products.get(lot.product_id)!;
         const hours = product.thaw_hours ?? DEFAULT_THAW_HOURS;
-        if (lot.place === "freezer" && !ingredient.optional && hours > 0) {
+        if (lot.place === "freezer" && !optional && hours > 0) {
           longest = Math.max(longest, hours);
           parts.set(lot.id, { lot, product, amount: amountToThaw(lot, amount, product) });
         }

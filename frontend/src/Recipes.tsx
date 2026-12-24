@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { formatAmount } from "./amounts";
-import type { CookbookRows, Recipe } from "./model";
+import { byId, type CookbookRows, type Recipe } from "./model";
+import { flatten } from "./parts";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 
 /** What to tell when saving fails for a reason that is the same everywhere. */
@@ -12,16 +13,21 @@ export const requestProblem = (code: string) =>
       : "De server heeft dit geweigerd. Er is niets opgeslagen.";
 
 const normalize = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLocaleLowerCase("nl");
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("nl");
 
 /** Whether every word occurs in the name, an ingredient or its other names. */
-function matches(recipe: Recipe, words: string[], productText: Map<string, string>): boolean {
+function matches(
+  recipe: Recipe,
+  words: string[],
+  productText: Map<string, string>,
+  recipes: ReadonlyMap<string, Recipe>,
+): boolean {
   const text = [
     normalize(recipe.name),
-    ...recipe.ingredients.map((line) => productText.get(line.product_id) ?? ""),
+    ...recipe.ingredients.map((line) => normalize(recipes.get(line.part_id ?? "")?.name ?? "")),
+    ...flatten(recipe, 1, recipes).map(
+      ({ ingredient }) => productText.get(ingredient.product_id ?? "") ?? "",
+    ),
   ].join("\n");
   return words.every((word) => text.includes(word));
 }
@@ -34,7 +40,9 @@ export function Recipes() {
   const productText = new Map(
     cookbook?.products.map((row) => [row.id, normalize([row.name, ...row.aliases].join("\n"))]),
   );
-  const found = cookbook?.recipes.filter((recipe) => matches(recipe, words, productText)) ?? [];
+  const recipes = byId(cookbook?.recipes ?? []);
+  const found =
+    cookbook?.recipes.filter((recipe) => matches(recipe, words, productText, recipes)) ?? [];
 
   return (
     <>
@@ -81,10 +89,7 @@ export function Recipes() {
                   <LinkRow
                     key={recipe.id}
                     title={recipe.name}
-                    details={[
-                      recipe.minutes && `${recipe.minutes} min`,
-                      servings(recipe.servings),
-                    ]}
+                    details={[recipe.minutes && `${recipe.minutes} min`, servings(recipe.servings)]}
                     onClick={() => navigate({ page: "recipe", id: recipe.id })}
                   />
                 ))}
@@ -118,7 +123,9 @@ export function LinkRow({ title, details, onClick }: LinkRowProps) {
   );
 }
 
-export const servings = (count: number) => (count === 1 ? "1 portie" : `${count} porties`);
+export const servings = (count: number) =>
+  // A part of a recipe can be for 2½ servings.
+  `${formatAmount(count, "")} ${count === 1 ? "portie" : "porties"}`;
 
 interface RecipePageProps {
   id: string;
@@ -167,6 +174,9 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
   };
 
   const count = wanted ?? recipe.servings;
+  const usedIn = state.cookbook.recipes.filter((other) =>
+    other.ingredients.some((line) => line.part_id === id),
+  );
   const steps = recipe.method
     .split("\n")
     .map((step) => step.trim().replace(/^\d+[.)]\s+/, ""))
@@ -227,14 +237,21 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
           </ol>
         )}
 
-        <button
-          type="button"
-          className="text danger spaced"
-          disabled={busy || state.status !== "online"}
-          onClick={() => void remove()}
-        >
-          Recept verwijderen
-        </button>
+        {usedIn.length > 0 ? (
+          <p className="hint spaced">
+            Zit in: {usedIn.map((other) => other.name).join(", ")}. Haal het daar eerst uit als je
+            dit recept wilt verwijderen.
+          </p>
+        ) : (
+          <button
+            type="button"
+            className="text danger spaced"
+            disabled={busy || state.status !== "online"}
+            onClick={() => void remove()}
+          >
+            Recept verwijderen
+          </button>
+        )}
       </main>
     </>
   );
@@ -254,7 +271,7 @@ export function Stepper({ value, onChange }: StepperProps) {
         className="icon"
         aria-label="Eén portie minder"
         disabled={value <= 1}
-        onClick={() => onChange(value - 1)}
+        onClick={() => onChange(Math.max(1, value - 1))}
       >
         <Icon path={icons.remove} />
       </button>
@@ -295,14 +312,17 @@ interface IngredientsProps {
 }
 
 function Ingredients({ recipe, cookbook, factor }: IngredientsProps) {
-  const products = new Map(cookbook.products.map((product) => [product.id, product]));
+  const { navigate } = useShell();
+  const products = byId(cookbook.products);
+  const recipes = byId(cookbook.recipes);
   if (recipe.ingredients.length === 0) {
     return <p className="hint">Er zijn geen ingrediënten ingevuld.</p>;
   }
   return (
     <ul aria-label="Ingrediënten" className="ingredients">
       {recipe.ingredients.map((line, index) => {
-        const product = products.get(line.product_id);
+        const part = recipes.get(line.part_id ?? "");
+        const product = products.get(line.product_id ?? "");
         const others = (product?.substitutes ?? []).flatMap(
           (other) => products.get(other)?.name ?? [],
         );
@@ -311,6 +331,25 @@ function Ingredients({ recipe, cookbook, factor }: IngredientsProps) {
           line.optional && "mag je weglaten",
           others.length > 0 && `kan ook met ${others.join(", ")}`,
         ].filter(Boolean);
+        if (part) {
+          const count = (line.amount ?? 0) * factor;
+          return (
+            <li key={index}>
+              <button
+                type="button"
+                className="toggle link"
+                onClick={() => navigate({ page: "recipe", id: part.id, servings: count })}
+              >
+                <span className="measure">{servings(count)}</span>
+                <span className="label">
+                  <span className="product">{part.name}</span>
+                  <span className="person">{["recept", ...details].join(" · ")}</span>
+                </span>
+                <Icon path={icons.next} />
+              </button>
+            </li>
+          );
+        }
         return (
           <li key={index}>
             <span className="measure">{formatAmount(line.amount, line.unit, factor)}</span>

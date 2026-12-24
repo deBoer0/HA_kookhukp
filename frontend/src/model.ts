@@ -28,6 +28,8 @@ export interface Product {
   aliases: string[];
   /** Ids of products that may take its place in a recipe. */
   substitutes: string[];
+  /** Such as water: it is not bought, and a recipe never lacks it. */
+  always_there: boolean;
   /** Whether we keep track of how much there is, or only of whether there is any. */
   counted: boolean;
   /** When it goes to the shopping list by itself. */
@@ -73,8 +75,11 @@ export interface Settings {
   rev: number;
 }
 
+/** Either a product, or another recipe of which the amount is in servings. */
 export interface Ingredient {
-  product_id: string;
+  product_id: string | null;
+  /** The other recipe. Missing in what a phone kept from before version 0.5.0. */
+  part_id?: string | null;
   amount: number | null;
   unit: string;
   note: string;
@@ -134,7 +139,7 @@ export interface CookbookRows {
 
 export type NewProduct = Pick<Product, "id" | "name" | "unit">;
 
-type StockFields = "counted" | "reorder" | "minimum" | "thaw_hours";
+type StockFields = "always_there" | "counted" | "reorder" | "minimum" | "thaw_hours";
 
 /** What the server does not get about its stock stays as it is. */
 export type ProductFields = Pick<Product, "name" | "unit" | "units" | "aliases" | "substitutes"> &

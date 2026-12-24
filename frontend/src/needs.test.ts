@@ -13,6 +13,7 @@ const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number 
     last_size: last,
     aliases: [],
     substitutes: [],
+    always_there: false,
     counted: true,
     reorder: "never",
     minimum: null,

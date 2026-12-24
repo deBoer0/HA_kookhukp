@@ -873,5 +873,285 @@
     ]
    }
   ]
+ },
+ {
+  "name": "a recipe in a recipe takes its ingredients, for the right number of servings",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "tomaat",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "ui",
+    "unit": "stuks",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "gehakt",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "basilicum",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "t",
+    "product_id": "tomaat",
+    "size": null,
+    "amount": 1000,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "u",
+    "product_id": "ui",
+    "size": null,
+    "amount": 2,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "b",
+    "product_id": "basilicum",
+    "size": null,
+    "amount": 10,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "saus",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "tomaat",
+      "part_id": null,
+      "amount": 800,
+      "unit": "g",
+      "optional": false
+     },
+     {
+      "product_id": "ui",
+      "part_id": null,
+      "amount": 1,
+      "unit": "stuks",
+      "optional": false
+     }
+    ]
+   },
+   {
+    "id": "kruiden",
+    "servings": 1,
+    "ingredients": [
+     {
+      "product_id": "basilicum",
+      "part_id": null,
+      "amount": 5,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   },
+   {
+    "id": "bolognese",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "gehakt",
+      "part_id": null,
+      "amount": 500,
+      "unit": "g",
+      "optional": false
+     },
+     {
+      "product_id": null,
+      "part_id": "saus",
+      "amount": 2,
+      "unit": "",
+      "optional": false
+     },
+     {
+      "product_id": "ui",
+      "part_id": null,
+      "amount": 1,
+      "unit": "stuks",
+      "optional": false
+     },
+     {
+      "product_id": null,
+      "part_id": "kruiden",
+      "amount": 1,
+      "unit": "",
+      "optional": true
+     },
+     {
+      "product_id": null,
+      "part_id": "weg",
+      "amount": 1,
+      "unit": "",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "bolognese",
+    "name": "bolognese",
+    "servings": 8,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 1000,
+     "missing": 1000,
+     "takes": []
+    },
+    {
+     "needed": 800,
+     "missing": 0,
+     "takes": [
+      [
+       "t",
+       800
+      ]
+     ]
+    },
+    {
+     "needed": 1,
+     "missing": 0,
+     "takes": [
+      [
+       "u",
+       1
+      ]
+     ]
+    },
+    {
+     "needed": 2,
+     "missing": 1,
+     "takes": [
+      [
+       "u",
+       1
+      ]
+     ]
+    },
+    {
+     "needed": 10,
+     "missing": 0,
+     "takes": [
+      [
+       "b",
+       10
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-23T18:00",
+    "parts": [
+     [
+      "t",
+      null
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "what is always there is never missing",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "water",
+    "unit": "ml",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null,
+    "always_there": true
+   }
+  ],
+  "lots": [],
+  "recipes": [
+   {
+    "id": "soep",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "water",
+      "amount": 1,
+      "unit": "l",
+      "optional": false
+     },
+     {
+      "product_id": "water",
+      "amount": null,
+      "unit": "",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "soep",
+    "name": "soep",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 1000,
+     "missing": 0,
+     "takes": []
+    },
+    {
+     "needed": null,
+     "missing": 0,
+     "takes": []
+    }
+   ]
+  },
+  "thaws": []
  }
 ]

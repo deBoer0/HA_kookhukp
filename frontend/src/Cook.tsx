@@ -42,12 +42,15 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
   const rows: Row[] = [];
   const absent: string[] = [];
   for (const line of lines) {
+    if (line.product.always_there) {
+      continue;
+    }
     const lots = candidates(line.product, products, cookbook.stock);
     const counted = lots.filter((lot) => lot.amount !== null);
     lots.filter((lot) => lot.amount === null).forEach((lot) => uncounted.set(lot.id, lot));
     if (counted.length) {
       rows.push({ line, lots: counted });
-    } else if (!lots.length) {
+    } else if (!lots.length && !absent.includes(line.product.name)) {
       absent.push(line.product.name);
     }
   }

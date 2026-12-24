@@ -21,10 +21,11 @@ def cookbook(tmp_path: Path) -> Iterator[Cookbook]:
     database.close()
 
 
-def ingredient(product_id: str, **values: Any) -> dict[str, Any]:
+def ingredient(product_id: str | None, **values: Any) -> dict[str, Any]:
     """Return an ingredient."""
     return {
         "product_id": product_id,
+        "part_id": None,
         "amount": 1,
         "unit": "stuks",
         "note": "",
@@ -200,3 +201,71 @@ def test_change_of_removed_recipe_is_refused(cookbook: Cookbook) -> None:
     cookbook.set_recipe_removed({"key": "soep", "removed": True}, "ander")
     with refused("conflict"):
         cookbook.save_recipe(recipe(base_rev=saved["rev"], name="Nieuw"), "rene")
+
+
+def part(part_id: str, servings: float = 4) -> dict[str, Any]:
+    """Return an ingredient that is another recipe."""
+    return ingredient(None, part_id=part_id, amount=servings, unit="")
+
+
+def test_recipe_in_a_recipe(cookbook: Cookbook) -> None:
+    """A recipe that is part of another one cannot be removed."""
+    cookbook.save_recipe(recipe("saus", new={"p1": "Tomaat"}), None)
+    pasta = recipe("pasta", ingredients=[part("saus", 2.5)])
+    [saved] = cookbook.save_recipe(pasta, None)["recipes"]
+    assert saved["ingredients"] == [part("saus", 2.5)]
+    # Sending it again changes nothing.
+    assert cookbook.save_recipe(pasta, None)["recipes"] == [saved]
+
+    with refused("in_use"):
+        cookbook.set_recipe_removed({"key": "saus", "removed": True}, None)
+    cookbook.set_recipe_removed({"key": "pasta", "removed": True}, None)
+    cookbook.set_recipe_removed({"key": "saus", "removed": True}, None)
+    cookbook.set_product_removed({"key": "p1", "removed": True}, None)
+    changes = cookbook.set_recipe_removed({"key": "pasta", "removed": False}, None)
+    assert {row["id"] for row in changes["recipes"]} == {"pasta", "saus"}
+    assert [row["id"] for row in changes["products"]] == ["p1"]
+    assert not any(row["removed"] for rows in changes.values() for row in rows)
+
+
+def test_recipe_cannot_contain_itself(cookbook: Cookbook) -> None:
+    """Also not by way of another recipe."""
+    with refused("cycle"):
+        cookbook.save_recipe(recipe("a", ingredients=[part("a")]), None)
+    [first] = cookbook.save_recipe(recipe("a"), None)["recipes"]
+    cookbook.save_recipe(recipe("b", ingredients=[part("a")]), None)
+    cookbook.save_recipe(recipe("c", ingredients=[part("b")]), None)
+    with refused("cycle"):
+        cookbook.save_recipe(
+            recipe("a", base_rev=first["rev"], ingredients=[part("c")]), None
+        )
+    with refused("not_found"):
+        cookbook.save_recipe(recipe("d", ingredients=[part("weg")]), None)
+
+
+def test_ingredient_is_a_product_or_a_recipe() -> None:
+    """Not both, and not neither."""
+    for wrong in (
+        ingredient(None),
+        ingredient("p1", part_id="saus"),
+        {**part("saus"), "amount": None},
+    ):
+        with pytest.raises(vol.Invalid):
+            recipe(ingredients=[wrong])
+
+
+def test_tap_water(cookbook: Cookbook) -> None:
+    """Water does not have to be bought, but the user can change that."""
+    saved = cookbook.save_recipe(recipe(new={"w": "Water ", "u": "Ui"}), None)
+    water, onion = sorted(saved["products"], key=lambda row: row["id"], reverse=True)
+    assert water["always_there"]
+    assert not onion["always_there"]
+    # An app that does not know this field leaves it as it is.
+    [water] = cookbook.save_product(
+        product("w", "Water", water["rev"], unit="ml"), None
+    )["products"]
+    assert water["always_there"]
+    [water] = cookbook.save_product(
+        product("w", "Water", water["rev"], unit="ml", always_there=False), None
+    )["products"]
+    assert not water["always_there"]
