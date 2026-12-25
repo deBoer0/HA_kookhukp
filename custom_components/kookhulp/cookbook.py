@@ -140,7 +140,7 @@ VARIANTS_SCHEMA = """
 ALTER TABLE recipe ADD COLUMN variant_of TEXT REFERENCES recipe (id);
 """
 
-_UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
+UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
 
 _PRODUCT_FIELDS = {
     vol.Required("name"): NAME,
@@ -150,7 +150,7 @@ _PRODUCT_FIELDS = {
     vol.Optional("units", default=list): vol.All(
         [
             {
-                vol.Required("name"): vol.Any("", _UNIT_NAME),
+                vol.Required("name"): vol.Any("", UNIT_NAME),
                 vol.Required("amount"): AMOUNT,
             }
         ],
@@ -186,7 +186,7 @@ _OPTIONAL_COLUMNS = (
     "minimum",
     "thaw_hours",
 )
-_NEW_PRODUCTS = vol.All(
+NEW_PRODUCTS = vol.All(
     [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
 )
 
@@ -206,7 +206,7 @@ SAVE_PRODUCT = {
     vol.Required("base_rev"): REV,
     vol.Required("product"): _PRODUCT_FIELDS,
     # Substitutes that did not exist yet.
-    vol.Optional("new_products", default=list): _NEW_PRODUCTS,
+    vol.Optional("new_products", default=list): NEW_PRODUCTS,
 }
 SAVE_RECIPE = {
     vol.Required("key"): ID,
@@ -226,7 +226,7 @@ SAVE_RECIPE = {
                         vol.Required("product_id"): vol.Any(None, ID),
                         vol.Optional("part_id", default=None): vol.Any(None, ID),
                         vol.Required("amount"): vol.Any(None, AMOUNT),
-                        vol.Required("unit"): vol.Any("", _UNIT_NAME),
+                        vol.Required("unit"): vol.Any("", UNIT_NAME),
                         vol.Required("note"): vol.All(
                             str, vol.Strip, vol.Length(max=200)
                         ),
@@ -239,7 +239,7 @@ SAVE_RECIPE = {
         ),
     },
     # Products in the recipe that did not exist yet.
-    vol.Optional("new_products", default=list): _NEW_PRODUCTS,
+    vol.Optional("new_products", default=list): NEW_PRODUCTS,
 }
 
 
@@ -311,9 +311,13 @@ class Cookbook:
                     "recipe_id WHERE product_id = ? AND removed_at IS NULL",
                     (product_id,),
                 ).fetchone()
-                if used or self._in_stock(product_id):
+                if (
+                    used
+                    or self._in_stock(product_id)
+                    or self._db.planning.is_planned(product_id)
+                ):
                     raise RefusedError(
-                        "in_use", "This product is in a recipe or in stock"
+                        "in_use", "This product is in a recipe, planned or in stock"
                     )
             else:
                 self._check_names(product_id, product)
@@ -351,19 +355,10 @@ class Cookbook:
         """Add or replace a recipe, together with its new products."""
         recipe_id = data["key"]
         with self._db.transaction():
-            missing, ids = self._match_new_products(data["new_products"])
-            recipe = {
-                **data["recipe"],
-                "ingredients": [
-                    {
-                        **ingredient,
-                        "product_id": ids.get(
-                            ingredient["product_id"], ingredient["product_id"]
-                        ),
-                    }
-                    for ingredient in data["recipe"]["ingredients"]
-                ],
-            }
+            missing, ingredients = self.match_ingredients(
+                data["recipe"]["ingredients"], data["new_products"]
+            )
+            recipe = {**data["recipe"], "ingredients": ingredients}
 
             current = self._recipe(recipe_id)
             if not must_write(current, recipe, data["base_rev"]):
@@ -442,6 +437,24 @@ class Cookbook:
                 products += more_products
                 parts += [part_id, *more_parts]
         return products, parts
+
+    def match_ingredients(
+        self, ingredients: list[dict[str, Any]], new_products: list[dict[str, Any]]
+    ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+        """Return the products to add, and the ingredients with the right ids."""
+        missing, ids = self._match_new_products(new_products)
+        return missing, [
+            {**line, "product_id": ids.get(line["product_id"], line["product_id"])}
+            for line in ingredients
+        ]
+
+    def add_products(
+        self, missing: dict[str, dict[str, Any]], product_ids: Iterable[str]
+    ) -> list[dict[str, Any]]:
+        """Add the missing products and bring back removed ones, for a meal."""
+        self._write_new_products(missing)
+        restored = self._restore_products(product_ids)
+        return self.products([*missing, *restored])
 
     def _match_new_products(
         self, products: list[dict[str, Any]]

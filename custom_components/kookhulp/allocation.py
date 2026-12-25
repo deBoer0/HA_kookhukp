@@ -118,12 +118,13 @@ def allocate(
         meals, key=lambda meal: (meal["date"], _SLOTS.index(meal["slot"]), meal["id"])
     ):
         lines = result.setdefault(meal["id"], [])
+        # Without a recipe the meal has its own ingredients, if any.
         recipe = recipes_by_id.get(meal["recipe_id"])
-        if recipe is None:
-            continue
-        servings = meal["servings"] / recipe["servings"]
+        servings = meal["servings"] / recipe["servings"] if recipe else 1
         for ingredient, factor, optional in _ingredients(
-            recipe, servings, recipes_by_id
+            recipe or {"ingredients": meal.get("ingredients", [])},
+            servings,
+            recipes_by_id,
         ):
             product = products_by_id.get(ingredient["product_id"])
             if product is None:

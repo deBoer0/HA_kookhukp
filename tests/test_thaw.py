@@ -41,7 +41,10 @@ async def meal_day(
     freezer: FrozenDateTimeFactory,
 ) -> datetime:
     """Plan chicken from the freezer for tomorrow at 18:00."""
-    now = dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    # Not today: the clock must not go back to before the reminders were set.
+    now = (dt_util.now() + timedelta(days=1)).replace(
+        hour=12, minute=0, second=0, microsecond=0
+    )
     freezer.move_to(now)
     tomorrow = now + timedelta(days=1)
     database = entry.runtime_data._database

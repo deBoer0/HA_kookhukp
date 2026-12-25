@@ -1,7 +1,7 @@
 import type { Line } from "./allocation";
 import { convert, formatAmount, formatSize, type Purchase, purchase } from "./amounts";
 import type { Meal, Product, Recipe } from "./model";
-import { flatten } from "./parts";
+import { ingredientsOf } from "./parts";
 
 /** What the chosen meals need of one product. */
 export interface Need {
@@ -28,11 +28,9 @@ export function collectNeeds(
   const needs = new Map<string, Need>();
   for (const meal of meals) {
     const recipe = meal.recipe_id ? recipes.get(meal.recipe_id) : undefined;
-    if (!recipe) {
-      continue;
-    }
-    const ingredients = flatten(recipe, meal.servings / recipe.servings, recipes);
-    for (const [index, { ingredient: line, factor, optional }] of ingredients.entries()) {
+    const name = recipe?.name ?? meal.name;
+    const ingredients = ingredientsOf(meal, recipes);
+    for (const [index, { ingredient: line, factor, optional, pinch }] of ingredients.entries()) {
       const product = products.get(line.product_id ?? "");
       if (!product || product.always_there) {
         continue;
@@ -46,10 +44,10 @@ export function collectNeeds(
         likely: false,
       };
       needs.set(product.id, need);
-      if (!need.meals.includes(recipe.name)) {
-        need.meals.push(recipe.name);
+      if (!need.meals.includes(name)) {
+        need.meals.push(name);
       }
-      if (line.amount === null) {
+      if (pinch) {
         continue;
       }
       const stock = allocated?.get(meal.id)?.find((other) => other.index === index);
@@ -57,6 +55,9 @@ export function collectNeeds(
         continue;
       }
       need.likely ||= !optional;
+      if (line.amount === null) {
+        continue;
+      }
       const converted = convert(line.amount * factor, line.unit, product);
       if (stock?.missing) {
         need.total += stock.missing;
