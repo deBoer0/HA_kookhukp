@@ -11,10 +11,9 @@ import {
   type Sized,
 } from "./amounts";
 import { suggest, Suggestions } from "./fields";
-import { findProduct, type Item, type Lot, newId, type Product, sameName } from "./model";
+import { findProduct, type Item, newId, type Product, sameName } from "./model";
 import { usualSize } from "./needs";
 import { Icon, icons } from "./shell";
-import { toLot } from "./lots";
 import type { Sync } from "./sync";
 
 interface SizesProps {
@@ -304,17 +303,6 @@ export async function ensureProduct(
   });
   const product = sync.getState().cookbook!.products.find((row) => row.id === id)!;
   return { product, bought: parsePurchase(purchase.quantity, null, product) };
-}
-
-/** What we put away of something on the list, which can have only a text. */
-export function readQuantity(bought: Purchase, product: Product): Pick<Lot, "size" | "amount"> {
-  if (bought.count !== null) {
-    return toLot(bought, product);
-  }
-  // An amount that a recipe asked for, such as 330 g, is not a size that is sold.
-  const { count, size } = parsePurchase(bought.quantity, null, product);
-  const amount = product.counted && count !== null && size !== null ? count * size : null;
-  return { size: null, amount };
 }
 
 /** Only the purchase, also of something that has more fields. */

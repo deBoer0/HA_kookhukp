@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import { byId, type Lot, type Meal, type Product, type StockChange } from "./model";
-import { applyStockOps, describePacks, isLastOpened, toFoundLot, toLot } from "./lots";
+import {
+  applyStockOps,
+  describePacks,
+  isLastOpened,
+  readQuantity,
+  toFoundLot,
+  toLot,
+} from "./lots";
 
 const lot = (values: Partial<Lot> = {}): Lot => ({
   id: "a",
@@ -84,7 +91,7 @@ test("cooking takes the ingredients once, and can be undone", () => {
 });
 
 test("what was bought becomes packs, pieces or just something", () => {
-  const counted = { unit: "g", counted: true } as const;
+  const counted = { unit: "g", counted: true, units: [], last_size: null } as unknown as Product;
   expect(toLot({ quantity: "", count: 2, size: 350 }, counted)).toEqual({ size: 350, amount: 700 });
   expect(toLot({ quantity: "2", count: 2, size: null }, counted).amount).toBeNull();
   expect(toLot({ quantity: "2", count: 2, size: null }, { ...counted, unit: "stuks" })).toEqual({
@@ -122,4 +129,28 @@ test("less than a pack is an open one", () => {
   expect(found(250)).toEqual({ size: 1000, amount: 250, opened: true });
   expect(found(400)).toEqual({ size: 400, amount: 400 });
   expect(found(1500)).toEqual({ size: 1500, amount: 1500 });
+});
+
+test.each([
+  // The tomatoes that ended up without an amount.
+  [{ quantity: "4", count: 4, size: null }, 400, 1600],
+  [{ quantity: "4", count: null, size: null }, 400, 1600],
+  [{ quantity: "4 blikken", count: null, size: null }, 400, 1600],
+  [{ quantity: "4 blikken van 400gr", count: null, size: null }, 400, 1600],
+  [{ quantity: "2 blikken 800 g", count: null, size: null }, 800, 1600],
+  [{ quantity: "4 x 400gr", count: null, size: null }, 400, 1600],
+  [{ quantity: "400 g", count: null, size: null }, 400, 400],
+  // What a recipe asked for is not a size.
+  [{ quantity: "330 g", count: null, size: null }, null, 330],
+  // No idea, so ask.
+  [{ quantity: "", count: null, size: null }, null, null],
+  [{ quantity: "een paar", count: null, size: null }, null, null],
+])("puts away %o", (bought, size, amount) => {
+  const tomatoes = {
+    unit: "g",
+    counted: true,
+    last_size: null,
+    units: [{ name: "", amount: 400 }],
+  } as unknown as Product;
+  expect(readQuantity(bought, tomatoes)).toEqual({ size, amount });
 });

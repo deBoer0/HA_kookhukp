@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { formatSize, type Purchase } from "./amounts";
+import { formatPurchase, formatSize, type Purchase } from "./amounts";
 import { type Item, findProduct, newId, type Place, type Product } from "./model";
-import { EditPurchase, ensureProduct, pick, readQuantity } from "./purchase";
+import { readQuantity } from "./lots";
+import { EditPurchase, ensureProduct, pick } from "./purchase";
 import { requestProblem } from "./Recipes";
 import { Header, Icon, icons, useShell } from "./shell";
 import { PlaceChips } from "./Stock";
@@ -100,7 +101,8 @@ export function PutAway() {
           products={products}
           name={product.name}
           fixedName
-          purchase={purchase}
+          // Without anything filled in, start with the usual size.
+          purchase={purchase.quantity ? purchase : undefined}
           onSave={(_, changed) => {
             change(item, { purchase: changed, keep: true });
             setEditing(null);
@@ -110,6 +112,13 @@ export function PutAway() {
       );
     }
     const lot = product && readQuantity(purchase, product);
+    const unknown = keep && product?.counted && lot?.amount === null;
+    const amount =
+      product && lot && lot.amount !== null
+        ? lot.size === null
+          ? formatSize(lot.amount, product.unit)
+          : formatPurchase(lot.amount / lot.size, lot.size, product.unit)
+        : purchase.quantity;
     return (
       <li key={item.id} className="put-away">
         <div className="row">
@@ -123,14 +132,8 @@ export function PutAway() {
             <span className="box">{keep && <Icon path={icons.check} />}</span>
             <span className="label">
               <span className="product">{item.name}</span>
-              {keep && product?.counted && lot?.amount === null && (
-                <span className="person">Hoeveelheid onbekend</span>
-              )}
             </span>
-            <span className="amount">
-              {purchase.quantity ||
-                (product && lot?.amount ? formatSize(lot.amount, product.unit) : "")}
-            </span>
+            <span className="amount">{amount}</span>
           </button>
           {product && (
             <button
@@ -145,6 +148,11 @@ export function PutAway() {
         </div>
         {keep && (
           <div className="extra">
+            {unknown && (
+              <button type="button" className="secondary" onClick={() => setEditing(item.id)}>
+                Hoeveel is het?
+              </button>
+            )}
             <div className="chips" role="group" aria-label={`Plek van ${item.name}`}>
               <PlaceChips value={place} onChange={(value) => change(item, { place: value })} />
             </div>

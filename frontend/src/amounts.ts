@@ -293,6 +293,23 @@ export const purchase = (count: number, size: number | null, unit: BaseUnit): Pu
   size,
 });
 
+/** Read packages, such as 4 blikken or 4 blikken van 400 gr. */
+function parsePackages(text: string, chosen: number | null, product: Sized): Purchase | null {
+  const [, times = "1", word = "", rest = ""] =
+    /^(\d{1,4})?\s*(\p{L}+)\.?(?:\s+(?:van|à|a)(?=\s))?\s*(.*)$/iu.exec(text) ?? [];
+  const count = Number(times);
+  const name = unitName(word);
+  if (!PACKAGES.includes(name) || count === 0) {
+    return null;
+  }
+  const named = product.units.find((unit) => unit.name === name)?.amount;
+  const size = rest ? parseSize(rest, product.unit) : (named ?? chosen);
+  // Without a size, a package of something in grams can be anything.
+  return size === null && (rest || product.unit !== "stuks")
+    ? null
+    : purchase(count, size, product.unit);
+}
+
 /**
  * Read what someone typed as quantity, such as 2, 500 g or 2 x 1,5 l. The size
  * is what was chosen next to it, for when the text is only a number.
@@ -317,6 +334,10 @@ export function parsePurchase(
     return typedSize !== null && Number(times) > 0
       ? purchase(Number(times), typedSize, product.unit)
       : { quantity: typed, count: null, size: null };
+  }
+  const packed = parsePackages(typed, size, product);
+  if (packed) {
+    return packed;
   }
   // Nobody buys 500 packs, so that is in grams.
   const isCount = /^\d+$/.test(typed) && (product.unit === "stuks" || Number(typed) < 50);

@@ -97,6 +97,10 @@ test.each([
   ["10 stuks", null, EGGS, "10 stuks", 1, 10],
   ["4 stuks", 10, EGGS, "4", 4, null],
   ["2", 10, EGGS, "2 × 10 stuks", 2, 10],
+  ["4 blikken", 350, PEANUT_BUTTER, "4 × 350 g", 4, 350],
+  ["4 blikken van 400gr", 350, PEANUT_BUTTER, "4 × 400 g", 4, 400],
+  ["4 blikken", null, PEANUT_BUTTER, "4 blikken", null, null],
+  ["2 pakken", null, EGGS, "2", 2, null],
   ["2 pakken", 350, undefined, "2 pakken", null, null],
 ])("reads quantity %s with size %s", (text, chosen, product, quantity, count, size) =>
   expect(parsePurchase(text, chosen, product)).toEqual({ quantity, count, size }),
