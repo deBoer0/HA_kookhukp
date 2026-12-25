@@ -100,6 +100,14 @@ test.each([
   ["4 blikken", 350, PEANUT_BUTTER, "4 × 350 g", 4, 350],
   ["4 blikken van 400gr", 350, PEANUT_BUTTER, "4 × 400 g", 4, 400],
   ["4 blikken", null, PEANUT_BUTTER, "4 blikken", null, null],
+  [
+    "2 bollen",
+    8,
+    { unit: "stuks" as const, units: [{ name: "", amount: 8 }] },
+    "2 × 8 stuks",
+    2,
+    8,
+  ],
   ["2 pakken", null, EGGS, "2", 2, null],
   ["2 pakken", 350, undefined, "2 pakken", null, null],
 ])("reads quantity %s with size %s", (text, chosen, product, quantity, count, size) =>

@@ -390,6 +390,12 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
           In welke maten koop je het? Een naam is alleen nodig als een recept die gebruikt, zoals 1
           blik.
         </p>
+        {form.unit === "stuks" && (
+          <p className="hint">
+            Zit er meer in een verpakking, vul dan in hoeveel. Een bol knoflook is bijvoorbeeld 8
+            stuks, en een teen in een recept telt dan als 1 stuk.
+          </p>
+        )}
         {form.units.map((unit) => (
           <div key={unit.key} className="fields unit">
             <input

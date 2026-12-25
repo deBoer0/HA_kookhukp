@@ -78,7 +78,9 @@ async def meal_day(
             [{"op_id": "1", "type": "stock_add", "id": "k", **lot}], None
         )
 
-    await hass.async_add_executor_job(fill)
+    # Moving the clock can start a reminder, which reads the database as well.
+    async with entry.runtime_data._lock:
+        await hass.async_add_executor_job(fill)
     return now
 
 
