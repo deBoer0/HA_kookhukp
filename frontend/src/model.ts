@@ -115,6 +115,11 @@ export interface Meal {
   recipe_id: string | null;
   name: string;
   servings: number;
+  /**
+   * For the whole meal, if it has no recipe. Missing in what a phone kept from before
+   * version 0.9.0.
+   */
+  ingredients?: Ingredient[];
   /** Whether its products went to the shopping list. */
   listed: boolean;
   cooked: boolean;
@@ -169,7 +174,10 @@ export type CookbookRequest =
       type: "kookhulp/meal/save";
       key: string;
       base_rev: number;
-      meal: Omit<Meal, "id" | "listed" | "cooked" | "removed" | "rev">;
+      meal: Omit<Meal, "id" | "ingredients" | "listed" | "cooked" | "removed" | "rev"> & {
+        ingredients: Omit<Ingredient, "part_id">[];
+      };
+      new_products: NewProduct[];
     }
   | {
       type: "kookhulp/weekly/save";

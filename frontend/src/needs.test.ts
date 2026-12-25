@@ -123,3 +123,19 @@ test("leaves out what is in the house", () => {
     ["", false],
   ]);
 });
+
+test("a meal without a recipe needs its own products, also without an amount", () => {
+  const products = [product("rollade", "stuks"), product("kool", "g", [450]), product("ui", "g")];
+  const own = {
+    ...meal(null),
+    name: "Zondag",
+    ingredients: [line("rollade", 1, "stuks"), line("kool", null, ""), line("ui", 9, "g", true)],
+  };
+  const needs = collectNeeds([own], byId<Recipe>([]), byId(products));
+  expect(needs.map((need) => [need.product.id, need.total, need.likely, need.meals])).toEqual([
+    ["rollade", 1, true, ["Zondag"]],
+    ["kool", 0, true, ["Zondag"]],
+    ["ui", 9, false, ["Zondag"]],
+  ]);
+  expect(suggestPurchase(needs[1]!)).toEqual({ quantity: "450 g", count: 1, size: 450 });
+});

@@ -133,8 +133,7 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
                       <span className="person">
                         {`van ${total}`}
                         {names.some((name) => name !== product.name) && ` (${names.join(", ")})`}
-                        {!enough &&
-                          `, recept vraagt ${formatRounded(row.line.needed!, product.unit)}`}
+                        {!enough && `, nodig is ${formatRounded(row.line.needed!, product.unit)}`}
                       </span>
                       <input
                         aria-label={`Gebruikt van ${product.name}`}

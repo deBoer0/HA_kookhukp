@@ -7,13 +7,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import date, timedelta
+import json
 import sqlite3
 import time
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
+from .cookbook import NEW_PRODUCTS, UNIT_NAME
 from .validation import (
+    AMOUNT,
     DAY,
     ID,
     NAME,
@@ -55,6 +58,12 @@ CREATE TABLE weekly_product (
 );
 """
 
+# What a meal without a recipe needs, as JSON: a list like that of a recipe, but for
+# the whole meal and without other recipes.
+INGREDIENTS_SCHEMA = """
+ALTER TABLE meal ADD COLUMN ingredients TEXT NOT NULL DEFAULT '[]';
+"""
+
 # How long a phone still gets meals that are over.
 _KEEP = timedelta(days=35)
 
@@ -69,7 +78,22 @@ SAVE_MEAL = {
         vol.Required("recipe_id"): vol.Any(None, ID),
         vol.Required("name"): NAME,
         vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
+        # An older app does not send this, and it then stays.
+        vol.Optional("ingredients"): vol.All(
+            [
+                {
+                    vol.Required("product_id"): ID,
+                    vol.Required("amount"): vol.Any(None, AMOUNT),
+                    vol.Required("unit"): vol.Any("", UNIT_NAME),
+                    vol.Required("note"): vol.All(str, vol.Strip, vol.Length(max=200)),
+                    vol.Required("optional"): bool,
+                }
+            ],
+            vol.Length(max=100),
+        ),
     },
+    # Products of the meal that did not exist yet.
+    vol.Optional("new_products", default=list): NEW_PRODUCTS,
 }
 SAVE_WEEKLY = {
     vol.Required("key"): ID,
@@ -113,19 +137,36 @@ class Planning:
         key, meal = data["key"], data["meal"]
         with self._db.transaction():
             current = self._read("meal", key)
+            missing: dict[str, dict[str, Any]] = {}
+            if meal["recipe_id"] is not None:
+                meal = {**meal, "ingredients": []}
+            elif "ingredients" in meal:
+                missing, ingredients = self._db.cookbook.match_ingredients(
+                    meal["ingredients"], data["new_products"]
+                )
+                meal = {**meal, "ingredients": ingredients}
             if not must_write(current, meal, data["base_rev"]):
                 return {"meals": [existing(current)]}
             if meal["recipe_id"] is not None:
                 self._check_exists("recipe", meal["recipe_id"])
+            ingredients = meal.get(
+                "ingredients", current["ingredients"] if current else []
+            )
+            product_ids = [line["product_id"] for line in ingredients]
+            products = self._db.cookbook.add_products(missing, product_ids)
             # Another recipe needs other products, so those are not on the list.
             same_recipe = current and current["recipe_id"] == meal["recipe_id"]
+            same_products = same_recipe and set(product_ids) == {
+                line["product_id"] for line in current["ingredients"]
+            }
             self._db.conn.execute(
                 "INSERT INTO meal "
-                "(id, date, slot, recipe_id, name, servings, added_by, rev) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "(id, date, slot, recipe_id, name, servings, ingredients, added_by, "
+                "rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO UPDATE SET date = excluded.date, "
                 "slot = excluded.slot, recipe_id = excluded.recipe_id, "
                 "name = excluded.name, servings = excluded.servings, "
+                "ingredients = excluded.ingredients, "
                 "listed_at = CASE WHEN ? THEN listed_at END, "
                 "cooked_at = CASE WHEN ? THEN cooked_at END, rev = excluded.rev",
                 (
@@ -135,17 +176,28 @@ class Planning:
                     meal["recipe_id"],
                     meal["name"],
                     meal["servings"],
+                    json.dumps(ingredients),
                     user_id,
                     self._db.next_rev(),
-                    bool(same_recipe),
+                    bool(same_products),
                     bool(same_recipe),
                 ),
             )
-            return {"meals": [existing(self._read("meal", key))]}
+            return {
+                "products": products,
+                "meals": [existing(self._read("meal", key))],
+            }
 
     def set_meal_removed(self, data: dict[str, Any], user_id: str | None) -> Changes:
         """Remove or restore a planned meal."""
-        return {"meals": [self._set_removed("meal", data)]}
+        meal = self._set_removed("meal", data)
+        products = []
+        if not data["removed"]:
+            with self._db.transaction():
+                products = self._db.cookbook.add_products(
+                    {}, [line["product_id"] for line in meal["ingredients"]]
+                )
+        return {"products": products, "meals": [meal]}
 
     def save_weekly(self, data: dict[str, Any], user_id: str | None) -> Changes:
         """Add or replace a product that is bought every week."""
@@ -217,6 +269,16 @@ class Planning:
         """Return those of these meals that exist, also if they were removed."""
         return [meal for key in ids if (meal := self._read("meal", key)) is not None]
 
+    def is_planned(self, product_id: str) -> bool:
+        """Return if a meal without a recipe still needs this product."""
+        row = self._db.conn.execute(
+            "SELECT 1 FROM meal, json_each(meal.ingredients) AS line "
+            "WHERE line.value ->> 'product_id' = ? AND meal.date >= ? "
+            "AND meal.cooked_at IS NULL AND meal.removed_at IS NULL",
+            (product_id, date.today().isoformat()),
+        ).fetchone()
+        return row is not None
+
     def _check_exists(self, table: str, key: str) -> None:
         row = self._db.conn.execute(
             f"SELECT 1 FROM {table} WHERE id = ? AND removed_at IS NULL",  # noqa: S608
@@ -256,6 +318,7 @@ def _meal(row: sqlite3.Row) -> dict[str, Any]:
         "recipe_id": row["recipe_id"],
         "name": row["name"],
         "servings": row["servings"],
+        "ingredients": json.loads(row["ingredients"]),
         "listed": row["listed_at"] is not None,
         "cooked": row["cooked_at"] is not None,
         "removed": row["removed_at"] is not None,

@@ -4,10 +4,19 @@ import { type Purchase } from "./amounts";
 import { addDays, daysBetween, longDay, mondayOf, shortDay, today, weekTitle } from "./dates";
 import { Field, SaveButton } from "./fields";
 import {
+  emptyLine,
+  IngredientFields,
+  type Known,
+  readAdding,
+  toIngredients,
+  toLines,
+} from "./IngredientFields";
+import {
   byId,
   byMoment,
   type CookbookRequest,
   type CookbookRows,
+  type Ingredient,
   type Lot,
   type Meal,
   newId,
@@ -16,6 +25,7 @@ import {
   type Slot,
 } from "./model";
 import { collectNeeds, formatNeed, isShort, type Need, suggestPurchase } from "./needs";
+import { hasProducts } from "./parts";
 import { addToList, EditPurchase, findItem, pick } from "./purchase";
 import { requestProblem, servings, Stepper } from "./Recipes";
 import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
@@ -100,7 +110,7 @@ export function Planning({ week }: { week?: string }) {
 function mergeLines(lines: Line[]): Line[] {
   const merged = new Map<string, Line>();
   for (const line of lines) {
-    if (line.optional || line.ingredient.amount === null) {
+    if (line.optional || line.pinch) {
       continue;
     }
     const other = merged.get(line.product.id);
@@ -192,7 +202,7 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
             ].filter(Boolean);
             const notes = stockNotes(allocated.get(meal.id) ?? [], cookbook);
             const thaw = thaws.find((row) => row.meal.id === meal.id);
-            const canCook = recipe && !meal.cooked && day <= today();
+            const canCook = hasProducts(meal) && !meal.cooked && day <= today();
             return (
               <li key={meal.id} className="meal">
                 <div className="row">
@@ -310,6 +320,16 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
         ? { recipe_id: meal.recipe_id, name: meal.name }
         : null;
   });
+  // What a meal without a recipe needs.
+  const [products, setProducts] = useState(() => ({
+    lines: toLines(meal?.ingredients ?? [], cookbook),
+    adding: emptyLine(),
+  }));
+  const known: Known = { products: cookbook.products, recipes: [], servings: "" };
+  const typedProducts =
+    dish?.recipe_id === null
+      ? toIngredients([...products.lines, ...readAdding(products.adding, known)], known)
+      : { ingredients: [], new_products: [] };
   const [count, setCount] = useState<number | null>(start.servings ?? meal?.servings ?? null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -331,6 +351,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
           date: day,
           slot,
           servings: portions,
+          ingredients: typeof typedProducts === "string" ? [] : typedProducts.ingredients,
           listed: false,
           cooked: meal?.cooked ?? false,
           removed: false,
@@ -413,10 +434,34 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
       setProblem("Kies een dag.");
       return;
     }
-    const values = { ...chosen, date: day, slot, servings: portions };
-    if (await send({ type: "kookhulp/meal/save", key: id, base_rev: baseRev, meal: values })) {
+    if (typeof typedProducts === "string") {
+      setProblem(typedProducts);
+      return;
+    }
+    const values = {
+      ...chosen,
+      date: day,
+      slot,
+      servings: portions,
+      ingredients: typedProducts.ingredients.map(({ part_id: _, ...line }) => line),
+    };
+    const request: CookbookRequest = {
+      type: "kookhulp/meal/save",
+      key: id,
+      base_rev: baseRev,
+      meal: values,
+      new_products: typedProducts.new_products,
+    };
+    if (await send(request)) {
       back();
-      if (meal?.listed && (values.recipe_id !== meal.recipe_id || portions !== meal.servings)) {
+      const amounts = (lines: Pick<Ingredient, "product_id" | "amount" | "unit">[]) =>
+        lines.map(({ product_id, amount, unit }) => [product_id, amount, unit]).join();
+      if (
+        meal?.listed &&
+        (values.recipe_id !== meal.recipe_id ||
+          (values.recipe_id && portions !== meal.servings) ||
+          amounts(values.ingredients) !== amounts(meal.ingredients ?? []))
+      ) {
         showToast({ text: "De boodschappenlijst is niet aangepast. Kijk die zelf na." });
       } else if (!meal && start.recipe) {
         showToast({ text: `${chosen.name} staat op ${shortDay(day)}.` });
@@ -513,7 +558,26 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                 </button>
               </div>
             )}
-            {dish.recipe_id && <Stepper value={portions} onChange={setCount} />}
+            {dish.recipe_id ? (
+              <Stepper value={portions} onChange={setCount} />
+            ) : (
+              <>
+                <h2 className="spaced">Wat gebruik je ervoor?</h2>
+                <p className="hint">
+                  Mag leeg blijven. Met producten erbij tellen de voorraad, de boodschappen en het
+                  ontdooien mee.
+                </p>
+                <IngredientFields
+                  {...products}
+                  known={known}
+                  simple
+                  onChange={(values) => {
+                    setProducts({ ...products, ...values });
+                    setProblem(null);
+                  }}
+                />
+              </>
+            )}
             {thaw && (
               <p className={thaw.latest <= new Date() ? "notice warning" : "notice"} role="status">
                 {thaw.latest <= new Date()
@@ -582,7 +646,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                   >
                     <span className="label">
                       <span className="product">“{typed}”</span>
-                      <span className="person">Zonder recept</span>
+                      <span className="person">Zonder recept, met losse producten</span>
                     </span>
                   </button>
                 </li>
@@ -666,7 +730,7 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
   const [problem, setProblem] = useState<string | null>(null);
 
   const open = cookbook.meals.filter(
-    (meal) => meal.recipe_id && !meal.listed && meal.date >= today(),
+    (meal) => hasProducts(meal) && !meal.listed && meal.date >= today(),
   );
   const meals = open.filter((meal) => !skipped.includes(meal.id));
   const products = byId(cookbook.products);

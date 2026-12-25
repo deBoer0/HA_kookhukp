@@ -253,7 +253,7 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
           : code === "name_taken"
             ? "Een van deze namen hoort al bij een ander product."
             : code === "in_use"
-              ? "Dit product zit nog in een recept of in de voorraad en kan daarom niet weg."
+              ? "Dit product zit nog in een recept, de planning of de voorraad en kan daarom niet weg."
               : code === "unit_in_use"
                 ? "Er is nog voorraad van dit product, dus “Tellen in” kan nu niet anders."
                 : requestProblem(code),

@@ -18,7 +18,7 @@ import {
   type Settings,
 } from "./model";
 import { usualSize } from "./needs";
-import { flatten } from "./parts";
+import { ingredientsOf } from "./parts";
 
 export interface Line {
   product: Product;
@@ -26,6 +26,8 @@ export interface Line {
   index: number;
   ingredient: Ingredient;
   optional: boolean;
+  /** A bit of it, that we never call missing. */
+  pinch: boolean;
   /** In the unit of the product, or null if we cannot tell. */
   needed: number | null;
   missing: number | null;
@@ -100,9 +102,8 @@ export function allocateInOrder(
   for (const meal of meals) {
     const lines: Line[] = [];
     result.set(meal.id, lines);
-    const recipe = meal.recipe_id ? recipesById.get(meal.recipe_id) : undefined;
-    const ingredients = recipe ? flatten(recipe, meal.servings / recipe.servings, recipesById) : [];
-    for (const [index, { ingredient, factor, optional }] of ingredients.entries()) {
+    const ingredients = ingredientsOf(meal, recipesById);
+    for (const [index, { ingredient, factor, optional, pinch }] of ingredients.entries()) {
       const product = productsById.get(ingredient.product_id ?? "");
       if (!product) {
         continue;
@@ -132,7 +133,7 @@ export function allocateInOrder(
         missing -= amount;
         takes.push({ lot, amount });
       }
-      lines.push({ product, index, ingredient, optional, needed, missing, takes });
+      lines.push({ product, index, ingredient, optional, pinch, needed, missing, takes });
     }
   }
   return result;

@@ -783,3 +783,7 @@
 .app .extra > .thaw:not(:last-child) {
   margin-bottom: 12px;
 }
+
+.app .add-line + .notice {
+  margin-top: 12px;
+}

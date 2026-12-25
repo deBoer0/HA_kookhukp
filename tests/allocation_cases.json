@@ -1292,5 +1292,96 @@
    ]
   },
   "thaws": []
+ },
+ {
+  "name": "a meal without a recipe has its own products",
+  "now": "2026-12-24T12:00",
+  "products": [
+   {
+    "id": "rollade",
+    "unit": "stuks",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 48
+   },
+   {
+    "id": "kool",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "r",
+    "product_id": "rollade",
+    "size": null,
+    "amount": 3,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-27",
+    "slot": "dinner",
+    "recipe_id": null,
+    "name": "Rollade met rodekool",
+    "servings": 4,
+    "cooked": false,
+    "ingredients": [
+     {
+      "product_id": "rollade",
+      "amount": 1,
+      "unit": "stuks",
+      "optional": false
+     },
+     {
+      "product_id": "kool",
+      "amount": null,
+      "unit": "",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 1,
+     "missing": 0,
+     "takes": [
+      [
+       "r",
+       1
+      ]
+     ]
+    },
+    {
+     "needed": null,
+     "missing": null,
+     "takes": []
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-25T18:00",
+    "parts": [
+     [
+      "r",
+      1
+     ]
+    ]
+   }
+  ]
  }
 ]

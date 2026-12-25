@@ -13,6 +13,7 @@ const HOURS: [string, number][] = [
   ["12 uur", 12],
   ["24 uur", 24],
   ["48 uur", 48],
+  ["72 uur", 72],
 ];
 
 /** Ask once per product how long it takes. */
@@ -48,7 +49,10 @@ export function ThawTime({ product }: { product: Product }) {
       {problem ? (
         <p className="hint urgent">{problem}</p>
       ) : (
-        <p className="hint">Tot je dit kiest, rekent de app met {DEFAULT_THAW_HOURS} uur.</p>
+        <p className="hint">
+          Reken voor een groot stuk vlees, zoals een rollade, op 24 uur per 1 à 1,5 kilo. Tot je dit
+          kiest, rekent de app met {DEFAULT_THAW_HOURS} uur.
+        </p>
       )}
     </div>
   );

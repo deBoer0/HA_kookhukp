@@ -151,3 +151,71 @@ def test_weekly_product(database: Database) -> None:
 
     [weekly] = set_listed(database, weekly=("w",))["weekly"]
     assert weekly["listed_on"] == TODAY
+
+
+def line(product_id: str, amount: float | None = 1) -> dict[str, Any]:
+    """Return an ingredient of a meal."""
+    unit = "" if amount is None else "stuks"
+    return {
+        "product_id": product_id,
+        "amount": amount,
+        "unit": unit,
+        "note": "",
+        "optional": False,
+    }
+
+
+def test_meal_with_its_own_products(database: Database) -> None:
+    """A meal without a recipe can need products, also new ones."""
+    new = {"id": "new", "name": "Rollade", "unit": "stuks"}
+    data = {
+        "key": "m",
+        "base_rev": 0,
+        "meal": {
+            "date": TODAY,
+            "slot": "dinner",
+            "recipe_id": None,
+            "name": "Rollade",
+            "servings": 2,
+            "ingredients": [line("new"), line("melk", None)],
+        },
+        "new_products": [{**new, "units": [], "aliases": [], "substitutes": []}],
+    }
+    data = vol.Schema(SAVE_MEAL)(data)
+    changes = database.planning.save_meal(data, "rene")
+    [meal] = changes["meals"]
+    assert [row["id"] for row in changes["products"]] == ["new"]
+    assert meal["ingredients"] == data["meal"]["ingredients"]
+    # Sending it again changes nothing.
+    assert database.planning.save_meal(data, "rene")["meals"] == [meal]
+    assert database.planning.read()["meals"] == [meal]
+
+    removal = {"key": "new", "removed": True}
+    with refused("in_use"):
+        database.cookbook.set_product_removed(removal, "rene")
+
+    # The amount does not matter for the list, another product does.
+    [meal] = set_listed(database, "m")["meals"]
+    values = {"recipe_id": None, "name": "Rollade"}
+    lines = [line("new", 2), line("melk", None)]
+    meal = save_meal(database, base_rev=meal["rev"], ingredients=lines, **values)
+    assert meal["listed"]
+    # An app that does not know this field leaves it as it is.
+    meal = save_meal(database, base_rev=meal["rev"], **{**values, "name": "Anders"})
+    assert (meal["listed"], meal["ingredients"]) == (True, lines)
+    meal = save_meal(
+        database, base_rev=meal["rev"], ingredients=[line("new")], **values
+    )
+    assert not meal["listed"]
+
+    # What was removed together with the meal comes back with it.
+    database.planning.set_meal_removed({"key": "m", "removed": True}, "rene")
+    database.cookbook.set_product_removed(removal, "rene")
+    restored = database.planning.set_meal_removed(
+        {"key": "m", "removed": False}, "rene"
+    )
+    assert [row["removed"] for row in restored["products"]] == [False]
+
+    # A recipe has its own ingredients.
+    [meal] = restored["meals"]
+    assert save_meal(database, base_rev=meal["rev"])["ingredients"] == []
