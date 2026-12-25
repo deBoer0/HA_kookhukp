@@ -1383,5 +1383,92 @@
     ]
    }
   ]
+ },
+ {
+  "name": "garlic is bought by the bulb and used by the clove",
+  "now": "2026-12-23T12:00",
+  "products": [
+   {
+    "id": "knoflook",
+    "unit": "stuks",
+    "units": [
+     {
+      "name": "",
+      "amount": 8
+     }
+    ],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "k",
+    "product_id": "knoflook",
+    "size": 8,
+    "amount": 16,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "knoflook",
+      "amount": 6,
+      "unit": "teen",
+      "optional": false
+     },
+     {
+      "product_id": "knoflook",
+      "amount": 4,
+      "unit": "bol",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 2,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 3,
+     "missing": 0,
+     "takes": [
+      [
+       "k",
+       3
+      ]
+     ]
+    },
+    {
+     "needed": 16,
+     "missing": 3,
+     "takes": [
+      [
+       "k",
+       13
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": []
  }
 ]

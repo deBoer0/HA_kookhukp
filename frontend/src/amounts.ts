@@ -33,6 +33,13 @@ const UNITS: Unit[] = [
   { name: "zakje", plural: "zakjes", base: "g", countable: true },
   { name: "bakje", plural: "bakjes", base: "g", countable: true },
   { name: "blokje", plural: "blokjes", base: "stuks", countable: true },
+  {
+    name: "bol",
+    plural: "bollen",
+    also: ["bolletje", "bolletjes"],
+    base: "stuks",
+    countable: true,
+  },
   { name: "bos", plural: "bossen", also: ["bosje", "bosjes"], base: "stuks", countable: true },
   { name: "takje", plural: "takjes", base: "stuks", countable: true },
   { name: "blaadje", plural: "blaadjes", base: "stuks", countable: true },
@@ -213,7 +220,9 @@ const MEASURES: Record<string, number> = {
   el: 15,
   tl: 5,
 };
-const PACKAGES = ["blik", "pot", "pak", "pakje", "zak", "zakje", "bakje"];
+const PACKAGES = ["blik", "pot", "pak", "pakje", "zak", "zakje", "bakje", "bol"];
+/** What is in a pack of something that is counted, such as 8 cloves in a bulb of garlic. */
+const PIECES = ["teen", "plak", "blokje", "takje", "blaadje"];
 
 export interface Sized {
   unit: BaseUnit;
@@ -241,6 +250,10 @@ export function convert(amount: number, unit: string, product: Sized): Converted
     // Water is 5 g per teaspoon, and most spices are a lot less.
     const weight = byWeight ? (product.teaspoon || 5) / 5 : 1;
     return { type: "amount", value: amount * (measure ?? 1) * weight };
+  }
+  const hasPieces = product.unit === "stuks" && product.units.some((size) => size.amount > 1);
+  if (hasPieces && PIECES.includes(unit)) {
+    return { type: "amount", value: amount };
   }
   return PACKAGES.includes(unit) ? { type: "packages", value: amount } : { type: "unknown" };
 }

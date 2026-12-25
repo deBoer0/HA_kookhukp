@@ -25,7 +25,9 @@ _MEASURES = {
     "el": 15,
     "tl": 5,
 }
-_PACKAGES = ("blik", "pot", "pak", "pakje", "zak", "zakje", "bakje")
+_PACKAGES = ("blik", "pot", "pak", "pakje", "zak", "zakje", "bakje", "bol")
+# What is in a pack of something that is counted, such as 8 cloves in a bulb.
+_PIECES = ("teen", "plak", "blokje", "takje", "blaadje")
 _SLOTS = ["breakfast", "lunch", "dinner"]
 
 # For something in the freezer of which nobody has said how long it takes.
@@ -45,8 +47,10 @@ def needed_amount(
     for own in product["units"]:
         if own["name"] and own["name"] == unit:
             return amount * float(own["amount"])
-    if product["unit"] == "stuks" and unit == "stuks":
-        return amount
+    if product["unit"] == "stuks":
+        has_pieces = any(size["amount"] > 1 for size in product["units"])
+        if unit == "stuks" or (has_pieces and unit in _PIECES):
+            return amount
     if product["unit"] != "stuks" and unit in _MEASURES:
         by_weight = product["unit"] == "g" and unit not in ("g", "kg")
         # Water is 5 g per teaspoon, and most spices are a lot less.

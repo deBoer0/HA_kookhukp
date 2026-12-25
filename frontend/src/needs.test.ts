@@ -95,6 +95,16 @@ test("a package without a size counts as one of the usual size", () => {
   expect(buy([named], recipes, [meal("a")])[0]).toMatchObject({ text: "800 g", buy: "2 × 400 g" });
 });
 
+test("buys garlic by the bulb and uses it by the clove", () => {
+  const recipes = [
+    recipe("a", [line("knoflook", 3, "teen")]),
+    recipe("b", [line("knoflook", 1, "bol")]),
+  ];
+  const garlic = [product("knoflook", "stuks", [8])];
+  expect(buy(garlic, recipes, [meal("a")])[0]).toMatchObject({ text: "3 stuks", buy: "8 stuks" });
+  expect(buy(garlic, recipes, [meal("a"), meal("b")])[0]?.buy).toBe("2 × 8 stuks");
+});
+
 test("does not expect you to buy a pinch of salt or what may be left out", () => {
   const recipes = [
     recipe("a", [line("zout", null, ""), line("kaas", 50, "g", true), line("knoflook", 2, "teen")]),
