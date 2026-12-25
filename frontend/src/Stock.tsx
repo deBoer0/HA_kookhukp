@@ -310,8 +310,29 @@ const LEVELS: [string, number][] = [
 /** Everything that can be changed about one lot. All of it also works offline. */
 function LotCard({ lot, product }: { lot: Lot; product: Product }) {
   const { sync, showToast } = useShell();
+  const [filling, setFilling] = useState(false);
   const counted = packs(lot);
   const { size, amount } = lot;
+
+  /** An unknown amount cannot change, so put it away again with an amount. */
+  const fillIn = (found: Purchase) => {
+    setFilling(false);
+    const { opened, ...known } = toFoundLot(found, product);
+    if (known.amount === null) {
+      return;
+    }
+    // In this order it is never gone, which could put it on the shopping list.
+    sync.change({
+      type: "stock_add",
+      id: newId(),
+      product_id: product.id,
+      place: lot.place,
+      best_before: lot.best_before,
+      opened,
+      ...known,
+    });
+    sync.change({ type: "stock_remove", ids: [lot.id] });
+  };
 
   const setAmount = (wanted: number, opened?: boolean) => {
     if (amount === null || (wanted === amount && (opened ?? lot.opened) === lot.opened)) {
@@ -369,6 +390,23 @@ function LotCard({ lot, product }: { lot: Lot; product: Product }) {
         )}
       </div>
 
+      {amount === null &&
+        product.counted &&
+        (filling ? (
+          <ul>
+            <EditPurchase
+              products={[product]}
+              name={product.name}
+              fixedName
+              onSave={(_, found) => fillIn(found)}
+              onCancel={() => setFilling(false)}
+            />
+          </ul>
+        ) : (
+          <button type="button" className="secondary" onClick={() => setFilling(true)}>
+            Hoeveel is het?
+          </button>
+        ))}
       {size !== null && counted && (
         <>
           <p className="hint">{lot.opened ? "Nog over in de open verpakking" : "Aangebroken?"}</p>

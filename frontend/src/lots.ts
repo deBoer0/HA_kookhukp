@@ -1,6 +1,6 @@
 /** What the changes of the stock do. The server does the same in stock.py. */
 
-import { type BaseUnit, formatSize, type Purchase } from "./amounts";
+import { type BaseUnit, formatSize, parsePurchase, type Purchase } from "./amounts";
 import { today } from "./dates";
 import type { Lot, Meal, Op, Place, Product } from "./model";
 import { usualSize } from "./needs";
@@ -147,11 +147,11 @@ export function applyStockOps(
 }
 
 /** What we put away when this was bought. */
-export function toLot(
-  { count, size }: Purchase,
-  { unit, counted }: Pick<Product, "unit" | "counted">,
-): Pick<Lot, "size" | "amount"> {
-  if (!counted || count === null || (size === null && unit !== "stuks")) {
+export function toLot(bought: Purchase, product: Product): Pick<Lot, "size" | "amount"> {
+  const { count } = bought;
+  // 4 of something in grams are 4 packs, probably of the usual size.
+  const size = bought.size ?? (product.unit === "stuks" ? null : usualSize(product));
+  if (!product.counted || count === null || (size === null && product.unit !== "stuks")) {
     return { size: null, amount: null };
   }
   return { size, amount: count * (size ?? 1) };
@@ -171,6 +171,18 @@ export function toFoundLot(
   return found.count === 1 && lot.size !== null && !known && usual !== null && lot.size < usual
     ? { size: usual, amount: lot.size, opened: true }
     : lot;
+}
+
+/** What we put away of something on the list, which can have only a text. */
+export function readQuantity(bought: Purchase, product: Product): Pick<Lot, "size" | "amount"> {
+  if (bought.count !== null || !bought.quantity.trim()) {
+    return toLot(bought, product);
+  }
+  const read = parsePurchase(bought.quantity, usualSize(product), product);
+  const lot = toLot(read, product);
+  // An amount that a recipe asked for, such as 330 g, is not a size that is sold.
+  const sold = read.count !== 1 || product.units.some((unit) => unit.amount === lot.size);
+  return sold ? lot : { size: null, amount: lot.amount };
 }
 
 /** How much there is of one product, or null if that is not known. */
