@@ -6,6 +6,7 @@ Like the rest of the database, everything here blocks and runs in the executor.
 from __future__ import annotations
 
 from collections.abc import Iterable
+import json
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,7 @@ from .validation import (
     ID,
     NAME,
     REV,
+    SLOTS,
     Changes,
     RefusedError,
     existing,
@@ -140,6 +142,11 @@ VARIANTS_SCHEMA = """
 ALTER TABLE recipe ADD COLUMN variant_of TEXT REFERENCES recipe (id);
 """
 
+# For which meals it is, as a JSON list. All recipes until now were for dinner.
+KINDS_SCHEMA = """
+ALTER TABLE recipe ADD COLUMN kinds TEXT NOT NULL DEFAULT '["dinner"]';
+"""
+
 UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
 
 _PRODUCT_FIELDS = {
@@ -215,6 +222,12 @@ SAVE_RECIPE = {
         vol.Required("name"): NAME,
         # The main recipe. An older app does not send this, and it then stays.
         vol.Optional("variant_of"): vol.Any(None, ID),
+        # An older app does not send this either.
+        vol.Optional("kinds"): vol.All(
+            [vol.In(SLOTS)],
+            vol.Length(min=1),
+            lambda kinds: [slot for slot in SLOTS if slot in kinds],
+        ),
         vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
         vol.Required("minutes"): vol.Any(None, vol.All(int, vol.Range(1, 10000))),
         vol.Required("method"): vol.All(str, vol.Strip, vol.Length(max=20000)),
@@ -596,6 +609,11 @@ class Cookbook:
                 "UPDATE recipe SET variant_of = ? WHERE id = ?",
                 (recipe["variant_of"], recipe_id),
             )
+        if "kinds" in recipe:
+            conn.execute(
+                "UPDATE recipe SET kinds = ? WHERE id = ?",
+                (json.dumps(recipe["kinds"]), recipe_id),
+            )
         conn.execute("DELETE FROM recipe_ingredient WHERE recipe_id = ?", (recipe_id,))
         conn.executemany(
             "INSERT INTO recipe_ingredient VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -678,6 +696,7 @@ class Cookbook:
             "id": row["id"],
             "name": row["name"],
             "variant_of": row["variant_of"],
+            "kinds": json.loads(row["kinds"]),
             "servings": row["servings"],
             "minutes": row["minutes"],
             "method": row["method"],

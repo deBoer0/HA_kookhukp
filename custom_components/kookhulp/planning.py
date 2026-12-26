@@ -23,6 +23,7 @@ from .validation import (
     PURCHASE,
     QUANTITY,
     REV,
+    SLOTS,
     Changes,
     RefusedError,
     existing,
@@ -73,7 +74,7 @@ SAVE_MEAL = {
     vol.Required("base_rev"): REV,
     vol.Required("meal"): {
         vol.Required("date"): DAY,
-        vol.Required("slot"): vol.In(["breakfast", "lunch", "dinner"]),
+        vol.Required("slot"): vol.In(SLOTS),
         # Without a recipe it is only a name, such as eating out.
         vol.Required("recipe_id"): vol.Any(None, ID),
         vol.Required("name"): NAME,

@@ -144,7 +144,7 @@ function Page({ view }: { view: View }) {
     case "cook":
       return <Cook key={view.id} id={view.id} />;
     case "recipes":
-      return <Recipes />;
+      return <Recipes kind={view.kind} />;
     case "products":
       return <Products />;
     case "recipe":
@@ -159,7 +159,7 @@ function Page({ view }: { view: View }) {
       return <EditMeal key={view.id} id={view.id} start={view} />;
     case "edit-recipe":
       return (
-        <EditRecipe key={view.id ?? view.copy} id={view.id} copy={view.copy} newId={view.new_id} />
+        <EditRecipe key={view.id ?? view.copy} id={view.id} copy={view.copy} newId={view.new_id} kind={view.kind} />
       );
     case "edit-product":
       return <EditProduct key={view.id} id={view.id} />;

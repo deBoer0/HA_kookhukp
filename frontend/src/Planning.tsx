@@ -19,27 +19,23 @@ import {
   type Ingredient,
   type Lot,
   type Meal,
+  kindsOf,
   newId,
   type Product,
   type Recipe,
   type Slot,
+  SLOT_NAMES,
+  SLOTS,
 } from "./model";
 import { collectNeeds, formatNeed, isShort, type Need, suggestPurchase } from "./needs";
 import { hasProducts } from "./parts";
 import { addToList, EditPurchase, findItem, pick } from "./purchase";
 import { requestProblem, servings, Stepper } from "./Recipes";
 import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
-import { familyOf, mainRecipes, usualVariant } from "./variants";
+import { familyOf, isFor, mainRecipes, usualVariant } from "./variants";
 import { formatRounded, formatTotal, isLastOpened, totalOf } from "./lots";
 import { suggest, type Suggestion } from "./suggestions";
 import { ThawLine, ThawTime, thawDeadline, thawNames } from "./thaw";
-
-const SLOTS: [Slot, string][] = [
-  ["dinner", "Avondeten"],
-  ["lunch", "Lunch"],
-  ["breakfast", "Ontbijt"],
-];
-const slotName = (slot: Slot) => SLOTS.find(([value]) => value === slot)![1];
 
 const recipeOf = (meal: Meal, cookbook: CookbookRows) =>
   cookbook.recipes.find((recipe) => recipe.id === meal.recipe_id);
@@ -196,7 +192,7 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
           {meals.map((meal) => {
             const recipe = recipeOf(meal, cookbook);
             const details = [
-              meal.slot !== "dinner" && slotName(meal.slot),
+              meal.slot !== "dinner" && SLOT_NAMES[meal.slot],
               meal.recipe_id && servings(meal.servings),
               meal.cooked ? "gekookt" : meal.listed && "op de lijst gezet",
             ].filter(Boolean);
@@ -309,7 +305,13 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
   const [id] = useState(() => meal?.id ?? newId());
   const [baseRev] = useState(meal?.rev ?? 0);
   const [day, setDay] = useState(start.date ?? meal?.date ?? today());
-  const [slot, setSlot] = useState<Slot>(start.slot ?? meal?.slot ?? "dinner");
+  const [slot, setSlot] = useState<Slot>(() => {
+    const given = cookbook.recipes.find((row) => row.id === start.recipe);
+    const kinds = given ? kindsOf(given) : [];
+    return (
+      start.slot ?? meal?.slot ?? (kinds.includes("dinner") ? "dinner" : (kinds[0] ?? "dinner"))
+    );
+  });
   const [dish, setDish] = useState<Dish | null>(() => {
     const recipe =
       cookbook.recipes.find((row) => row.id === start.variant) ??
@@ -379,9 +381,17 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
     [hasDish, cookbook, id, day, slot, count, latest?.servings],
   );
   const [allShown, setAllShown] = useState(false);
-  const found = (typed ? cookbook.recipes : mainRecipes(cookbook.recipes)).filter((row) =>
-    row.name.toLocaleLowerCase("nl").includes(typed.toLocaleLowerCase("nl")),
-  );
+  const [otherKinds, setOtherKinds] = useState(false);
+  const mains = mainRecipes(cookbook.recipes);
+  const fitting = mains.filter((row) => isFor(row, slot, cookbook.recipes));
+  // Whoever searches knows what they want, also when it is meant for another meal.
+  const found = typed
+    ? cookbook.recipes.filter((row) =>
+        row.name.toLocaleLowerCase("nl").includes(typed.toLocaleLowerCase("nl")),
+      )
+    : otherKinds
+      ? mains
+      : fitting;
 
   const choose = ({ id: recipe_id, name }: Recipe) => {
     setDish({ recipe_id, name });
@@ -520,9 +530,9 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                 value={slot}
                 onChange={(event) => setSlot(event.target.value as Slot)}
               >
-                {SLOTS.map(([value, label]) => (
+                {SLOTS.map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {SLOT_NAMES[value]}
                   </option>
                 ))}
               </select>
@@ -633,8 +643,17 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                     Meer suggesties
                   </button>
                 )}
-                <h2 className="spaced">Alle recepten</h2>
               </>
+            )}
+            {!typed && mains.length > 0 && (
+              <h2 className="spaced">
+                {otherKinds
+                  ? "Alle recepten"
+                  : `Recepten voor ${SLOT_NAMES[slot].toLocaleLowerCase("nl")}`}
+              </h2>
+            )}
+            {!typed && !otherKinds && mains.length > 0 && fitting.length === 0 && (
+              <p className="hint">Die zijn er nog niet. Bij een recept kies je waarvoor het is.</p>
             )}
             <ul className="choices" aria-label="Recepten">
               {typed && (
@@ -670,6 +689,11 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                 </li>
               ))}
             </ul>
+            {!typed && !otherKinds && fitting.length < mains.length && (
+              <button type="button" className="text" onClick={() => setOtherKinds(true)}>
+                Alle recepten tonen
+              </button>
+            )}
           </>
         )}
 

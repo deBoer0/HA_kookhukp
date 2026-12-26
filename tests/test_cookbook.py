@@ -301,3 +301,24 @@ def test_variant(cookbook: Cookbook) -> None:
         change = recipe(key, rev, name="Anders", variant_of="biefstuk")
         [changed] = cookbook.save_recipe(change, None)["recipes"]
         assert changed["name"] == "Anders"
+
+
+def test_kinds(cookbook: Cookbook) -> None:
+    """A recipe is for dinner, unless someone says otherwise."""
+    [old] = cookbook.save_recipe(recipe("taart"), None)["recipes"]
+    assert old["kinds"] == ["dinner"]
+    check = vol.Schema(SAVE_RECIPE)
+    values = {"kinds": ["dessert", "lunch", "lunch"]}
+    message = check({**recipe("taart", old["rev"], **values), "new_products": []})
+    [changed] = cookbook.save_recipe(message, None)["recipes"]
+    assert changed["kinds"] == ["lunch", "dessert"]
+    # Sending it again changes nothing, and an older app leaves it as it is.
+    assert cookbook.save_recipe(message, None)["recipes"] == [changed]
+    older = recipe("taart", changed["rev"], name="Appeltaart")
+    assert (
+        cookbook.save_recipe(older, None)["recipes"][0]["kinds"]
+        == values["kinds"][1::-1]
+    )
+    for kinds in ([], ["snack"]):
+        with pytest.raises(vol.Invalid):
+            check(recipe("taart", kinds=kinds))

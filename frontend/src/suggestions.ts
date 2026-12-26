@@ -2,7 +2,15 @@
 
 import { allocate, findThaws, type Line, type Thaw } from "./allocation";
 import { daysBetween, toDay } from "./dates";
-import { byId, byName, type CookbookRows, type Lot, type Meal, type Recipe } from "./model";
+import {
+  byId,
+  byName,
+  kindsOf,
+  type CookbookRows,
+  type Lot,
+  type Meal,
+  type Recipe,
+} from "./model";
 import { isShort } from "./needs";
 import { mainIdOf, usualVariant } from "./variants";
 
@@ -78,7 +86,11 @@ export function suggest(
   const best = new Map<string, Suggestion>();
   for (const recipe of recipes) {
     const family = mainIdOf(recipe);
-    if (near.has(family) || (parts.has(recipe.id) && !planned.has(recipe.id))) {
+    if (
+      !kindsOf(recipe).includes(moment.slot) ||
+      near.has(family) ||
+      (parts.has(recipe.id) && !planned.has(recipe.id))
+    ) {
       continue;
     }
     const meal: Meal = {

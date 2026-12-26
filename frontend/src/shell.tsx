@@ -3,9 +3,11 @@ import type { Slot } from "./model";
 import type { State, Sync } from "./sync";
 
 export type View =
-  | { page: "shopping" | "recipes" | "products" | "weekly" | "make-list" | "stock" | "put-away" }
+  | { page: "shopping" | "products" | "weekly" | "make-list" | "stock" | "put-away" }
   /** The week that starts on this monday, or the current one. */
   | { page: "planning"; week?: string }
+  /** Only those for this meal. */
+  | { page: "recipes"; kind?: Slot }
   | { page: "recipe"; id: string; servings?: number }
   /** For cook this is the meal. */
   | { page: "stock-product" | "cook"; id: string }
@@ -13,7 +15,7 @@ export type View =
   | ({ page: "edit-meal"; id?: string } & MealStart)
   | { page: "edit-product"; id?: string }
   /** Copy is the recipe to make a variant of, for the meal form if new_id is given. */
-  | { page: "edit-recipe"; id?: string; copy?: string; new_id?: string };
+  | { page: "edit-recipe"; id?: string; copy?: string; new_id?: string; kind?: Slot };
 
 export interface MealStart {
   date?: string;

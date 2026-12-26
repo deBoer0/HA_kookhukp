@@ -163,7 +163,8 @@ function amountToThaw(lot: Lot, taken: number | null, product: Product): number 
 /** What has to come out of the freezer for meals that are still ahead. */
 export function findThaws(cookbook: CookbookRows, now = new Date()): Thaw[] {
   const times = settingsOf(cookbook).meal_times;
-  const eatenAt = (meal: Meal) => new Date(`${meal.date}T${times[meal.slot]}`);
+  const eatenAt = ({ date, slot }: Meal) =>
+    new Date(`${date}T${times[slot === "dessert" ? "dinner" : slot]}`);
   const ahead = cookbook.meals.filter((meal) => !meal.cooked && eatenAt(meal) > now);
   const allocated = allocate(ahead, cookbook);
   const products = byId(cookbook.products);
