@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatSize, parseSize, type Purchase } from "./amounts";
+import { formatPacks, formatSize, formatStock, parseSize, type Purchase } from "./amounts";
 import { addDays, shortDay, today } from "./dates";
 import { Field } from "./fields";
 import { type CookbookRows, type Lot, newId, type Place, type Product } from "./model";
@@ -284,7 +284,7 @@ function ProductStock({ product, cookbook }: { product: Product; cookbook: Cookb
         )}
         <p className="hint spaced">
           {minimum
-            ? `Komt op de boodschappenlijst onder ${formatSize(minimum, product.unit)}.`
+            ? `Komt op de boodschappenlijst onder ${formatStock(minimum, product)}.`
             : REORDER_TEXT[product.reorder]}
         </p>
         <button
@@ -356,10 +356,10 @@ function LotCard({ lot, product }: { lot: Lot; product: Product }) {
     size === null || !counted
       ? amount === null
         ? "In huis"
-        : formatSize(amount, product.unit)
+        : formatStock(amount, product)
       : [
-          counted.closed > 0 && `${counted.closed} × ${formatSize(size, product.unit)} dicht`,
-          lot.opened && `1 open, nog ± ${formatRounded(counted.rest, product.unit)}`,
+          counted.closed > 0 && `${formatPacks(counted.closed, size, product)} dicht`,
+          lot.opened && `1 open, nog ± ${formatRounded(counted.rest, product)}`,
         ]
           .filter(Boolean)
           .join(" + ");

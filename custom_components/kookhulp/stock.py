@@ -348,9 +348,7 @@ class Stock:
             self._db.add_item(
                 {
                     "name": product["name"],
-                    "quantity": ""
-                    if size is None
-                    else format_size(size, product["unit"]),
+                    "quantity": "" if size is None else _format_pack(size, product),
                     "product_id": product_id,
                     "count": None if size is None else 1,
                     "size": size,
@@ -404,6 +402,15 @@ def _moved(lot: dict[str, Any], place: str) -> dict[str, Any]:
     if lot["place"] == "freezer":
         return {"thawed_on": date.today().isoformat()}
     return {"thawed_on": None} if place == "freezer" else {}
+
+
+def _format_pack(size: float, product: dict[str, Any]) -> str:
+    """Write one pack the way the app does: 1 bol says more than 8 stuks."""
+    names = [unit["name"] for unit in product["units"]]
+    name = next(u["name"] for u in product["units"] if u["amount"] == size)
+    if product["unit"] == "stuks" and size > 1 and name and names.count(name) == 1:
+        return f"1 {name}"
+    return format_size(size, product["unit"])
 
 
 def format_size(amount: float, unit: str) -> str:

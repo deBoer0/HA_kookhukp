@@ -1,8 +1,15 @@
 /** What the changes of the stock do. The server does the same in stock.py. */
 
-import { type BaseUnit, formatSize, parsePurchase, type Purchase } from "./amounts";
+import {
+  formatPacks,
+  formatStock,
+  packName,
+  parsePurchase,
+  parseSize,
+  type Purchase,
+} from "./amounts";
 import { today } from "./dates";
-import type { Lot, Meal, Op, Place, Product } from "./model";
+import type { Lot, Meal, Op, Place, Product, StockChange } from "./model";
 import { usualSize } from "./needs";
 
 export const PLACES: [Place, string][] = [
@@ -193,14 +200,24 @@ export const totalOf = (lots: Lot[]): number | null =>
   );
 
 /** Nobody measures half a gram. */
-export const formatRounded = (amount: number, unit: BaseUnit) =>
-  formatSize(unit === "stuks" ? Math.round(amount * 10) / 10 : Math.round(amount) || amount, unit);
+export const formatRounded = (amount: number, product: Product) =>
+  formatStock(
+    product.unit === "stuks" ? Math.round(amount * 10) / 10 : Math.round(amount) || amount,
+    product,
+  );
 
 /** An open pack is an estimate, because some of it also goes without a recipe. */
 export function formatTotal(lots: Lot[], product: Product): string {
   const total = totalOf(lots);
+  const size = lots[0]?.size ?? null;
+  // Garlic that nobody touched is in bulbs.
+  if (total !== null && size !== null && packName(size, product)) {
+    if (lots.every((lot) => lot.size === size && !lot.opened)) {
+      return formatPacks(Math.round(total / size), size, product);
+    }
+  }
   const about = lots.some((lot) => lot.opened) ? "± " : "";
-  return total === null ? "in huis" : about + formatRounded(total, product.unit);
+  return total === null ? "in huis" : about + formatRounded(total, product);
 }
 
 /** Such as 2 dicht, 1 open. */
@@ -213,6 +230,36 @@ export function describePacks(lots: Lot[]): string {
     open += counted && lot.opened ? 1 : 0;
   }
   return [closed > 0 && `${closed} dicht`, open > 0 && `${open} open`].filter(Boolean).join(", ");
+}
+
+/**
+ * Read how much there is in total, such as 3 tenen, 1 bol or 200 g. Null means
+ * that it cannot be read.
+ */
+export function readTotal(text: string, product: Product): number | null {
+  if (/^\s*0([.,]0*)?(\s|$)/.test(text)) {
+    return 0;
+  }
+  const { count, size } = parsePurchase(text, null, product);
+  return (
+    parseSize(text, product.unit, product.teaspoon) ??
+    (count !== null && size !== null ? count * size : null)
+  );
+}
+
+/** What to change to have this much. What is open goes first. */
+export function changesToTotal(lots: Lot[], wanted: number): StockChange[] {
+  let delta = wanted - (totalOf(lots) ?? wanted);
+  const inOrder = [...lots].sort((a, b) => Number(b.opened) - Number(a.opened));
+  const changes: StockChange[] = [];
+  for (const { id, amount } of inOrder) {
+    const part = Math.max(delta, -(amount ?? 0));
+    if (Math.abs(part) > 1e-6) {
+      changes.push({ type: "stock_change", id, amount: part });
+      delta -= part;
+    }
+  }
+  return changes;
 }
 
 /** Whether there is only an open pack left. */
