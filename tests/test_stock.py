@@ -187,3 +187,18 @@ def test_product_in_stock(database: Database) -> None:
         database.cookbook.set_product_removed(
             {"key": "pindakaas", "removed": True}, "rene"
         )
+
+
+def test_goes_on_the_list_by_the_bulb(database: Database) -> None:
+    """A pack with a name is written with that name."""
+    save_product(
+        database,
+        "knoflook",
+        unit="stuks",
+        units=[{"name": "bol", "amount": 8}],
+        reorder="opened",
+    )
+    add(database, product_id="knoflook", size=8, amount=8)
+    change(database, -1)
+    [item] = database.shopping_items()
+    assert (item["quantity"], item["count"], item["size"]) == ("1 bol", 1, 8)

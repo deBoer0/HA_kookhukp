@@ -266,6 +266,33 @@ export function formatSize(amount: number, unit: BaseUnit): string {
   return `${formatExact(amount)} ${unit}`;
 }
 
+const formatNamed = (count: number, name: string) =>
+  `${formatExact(count)} ${(count > 1 && findUnit(name)?.plural) || name}`;
+
+/**
+ * The name of a pack of something that is counted, such as bol. In grams the
+ * size tells more, and a name that two sizes share does not tell which one it is.
+ */
+export function packName(size: number, { unit, units }: Sized): string | undefined {
+  const name = units.find((known) => known.amount === size)?.name;
+  const isClear = units.filter((known) => known.name === name).length === 1;
+  return unit === "stuks" && name && size > 1 && isClear && findUnit(name) ? name : undefined;
+}
+
+/** Whether this is garlic: bought in bulbs, used in cloves. */
+export const isInCloves = ({ unit, units }: Sized) =>
+  unit === "stuks" && units.some(({ name, amount }) => name === "bol" && amount > 1);
+
+/** Show an amount of a product: like a size, but garlic is in cloves. */
+export const formatStock = (amount: number, product: Sized) =>
+  isInCloves(product) ? formatNamed(amount, "teen") : formatSize(amount, product.unit);
+
+/** Show a number of packs, such as 2 bollen or 2 × 400 g. */
+export function formatPacks(count: number, size: number, product: Sized): string {
+  const name = packName(size, product);
+  return name ? formatNamed(count, name) : `${count} × ${formatStock(size, product)}`;
+}
+
 /** Read a size. Without a unit it is in the unit of the product. */
 export function parseSize(
   text: string,
@@ -277,7 +304,11 @@ export function parseSize(
   if (amount === null) {
     return null;
   }
-  const converted = convert(amount, word ? unitName(word) : unit, {
+  const typedUnit = word ? unitName(word) : unit;
+  if (unit === "stuks" && PIECES.includes(typedUnit)) {
+    return amount;
+  }
+  const converted = convert(amount, typedUnit, {
     unit,
     units: [],
     teaspoon,
@@ -293,15 +324,18 @@ export interface Purchase {
   size: number | null;
 }
 
-export const formatPurchase = (count: number, size: number | null, unit: BaseUnit) =>
-  size === null
-    ? String(count)
-    : count === 1
-      ? formatSize(size, unit)
-      : `${count} × ${formatSize(size, unit)}`;
+export function formatPurchase(count: number, size: number | null, product: Sized): string {
+  if (size === null) {
+    const loose = formatStock(count, product);
+    return loose === formatSize(count, product.unit) ? String(count) : loose;
+  }
+  return count === 1 && !packName(size, product)
+    ? formatStock(size, product)
+    : formatPacks(count, size, product);
+}
 
-export const purchase = (count: number, size: number | null, unit: BaseUnit): Purchase => ({
-  quantity: formatPurchase(count, size, unit),
+export const purchase = (count: number, size: number | null, product: Sized): Purchase => ({
+  quantity: formatPurchase(count, size, product),
   count,
   size,
 });
@@ -316,11 +350,14 @@ function parsePackages(text: string, chosen: number | null, product: Sized): Pur
     return null;
   }
   const named = product.units.find((unit) => unit.name === name)?.amount;
-  const size = rest ? parseSize(rest, product.unit) : (named ?? chosen);
+  // A bulb is never one clove, also if no size was chosen.
+  const only =
+    product.unit === "stuks" && product.units.length === 1 ? product.units[0]!.amount : null;
+  const size = rest ? parseSize(rest, product.unit) : (named ?? chosen ?? only);
   // Without a size, a package of something in grams can be anything.
   return size === null && (rest || product.unit !== "stuks")
     ? null
-    : purchase(count, size, product.unit);
+    : purchase(count, size, product);
 }
 
 /**
@@ -337,15 +374,13 @@ export function parsePurchase(
     return { quantity: typed, count: null, size: null };
   }
   if (!typed) {
-    return size === null
-      ? { quantity: "", count: null, size: null }
-      : purchase(1, size, product.unit);
+    return size === null ? { quantity: "", count: null, size: null } : purchase(1, size, product);
   }
   const [, times, rest] = /^(\d{1,4})\s*[x×*]\s*(.+)$/i.exec(typed) ?? [];
   if (times && rest) {
     const typedSize = parseSize(rest, product.unit);
     return typedSize !== null && Number(times) > 0
-      ? purchase(Number(times), typedSize, product.unit)
+      ? purchase(Number(times), typedSize, product)
       : { quantity: typed, count: null, size: null };
   }
   const packed = parsePackages(typed, size, product);
@@ -355,7 +390,7 @@ export function parsePurchase(
   // Nobody buys 500 packs, so that is in grams.
   const isCount = /^\d+$/.test(typed) && (product.unit === "stuks" || Number(typed) < 50);
   if (isCount && Number(typed) > 0 && Number(typed) <= 10000) {
-    return purchase(Number(typed), size, product.unit);
+    return purchase(Number(typed), size, product);
   }
   const typedSize = parseSize(typed, product.unit);
   if (typedSize === null) {
@@ -363,14 +398,14 @@ export function parsePurchase(
   }
   const sold = product.units.some((known) => known.amount === typedSize);
   return product.unit === "stuks" && !sold && Number.isInteger(typedSize)
-    ? purchase(typedSize, null, product.unit)
-    : purchase(1, typedSize, product.unit);
+    ? purchase(typedSize, null, product)
+    : purchase(1, typedSize, product);
 }
 
 /** Buy both. */
-export function addPurchases(a: Purchase, b: Purchase, unit: BaseUnit): Purchase {
+export function addPurchases(a: Purchase, b: Purchase, product: Sized): Purchase {
   if (a.count !== null && b.count !== null && a.size === b.size) {
-    return purchase(a.count + b.count, a.size, unit);
+    return purchase(a.count + b.count, a.size, product);
   }
   if (!a.quantity || !b.quantity) {
     return a.quantity ? a : b;

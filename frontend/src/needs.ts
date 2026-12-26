@@ -1,6 +1,6 @@
 import type { Line } from "./allocation";
-import { convert, formatAmount, formatSize, type Purchase, purchase } from "./amounts";
-import type { Meal, Product, Recipe } from "./model";
+import { convert, formatAmount, formatStock, isInCloves, type Purchase, purchase } from "./amounts";
+import type { Lot, Meal, Product, Recipe } from "./model";
 import { ingredientsOf } from "./parts";
 
 /** What the chosen meals need of one product. */
@@ -77,6 +77,50 @@ export function collectNeeds(
 export const isShort = ({ missing, takes }: Line) =>
   missing === null ? takes.length === 0 : missing > 1e-6;
 
+export interface Doubt {
+  product: Product;
+  /** What the meals take, and what there should be. */
+  taken: number;
+  total: number;
+  lots: Lot[];
+}
+
+/**
+ * Products of which there is just enough, while nobody knows exactly how much
+ * there is: an open pack is an estimate, and one bulb has more cloves than another.
+ */
+export function findDoubts(allocated: ReadonlyMap<string, Line[]>, stock: Lot[]): Doubt[] {
+  const taken = new Map<string, number>();
+  const products = new Map<string, Product>();
+  const short = new Set<string>();
+  for (const line of [...allocated.values()].flat()) {
+    if (line.optional) {
+      continue;
+    }
+    products.set(line.product.id, line.product);
+    if (isShort(line)) {
+      short.add(line.product.id);
+    }
+    for (const { lot, amount } of line.takes) {
+      taken.set(lot.product_id, (taken.get(lot.product_id) ?? 0) + (amount ?? 0));
+    }
+  }
+  return [...products.values()].flatMap((product) => {
+    const lots = stock.filter((lot) => lot.product_id === product.id);
+    const used = taken.get(product.id) ?? 0;
+    const isEstimate = isInCloves(product) || lots.some((lot) => lot.opened);
+    if (short.has(product.id) || used === 0 || !isEstimate) {
+      return [];
+    }
+    if (lots.some((lot) => lot.amount === null)) {
+      return [];
+    }
+    const total = lots.reduce((sum, lot) => sum + lot.amount!, 0);
+    // With more than twice as much, a wrong estimate does not matter.
+    return total <= 2 * used + 1e-6 ? [{ product, taken: used, total, lots }] : [];
+  });
+}
+
 /** The size that was chosen last, or the first one that is known. */
 export const usualSize = (product: Product): number | null =>
   product.units.find((unit) => unit.amount === product.last_size)?.amount ??
@@ -90,15 +134,13 @@ export function suggestPurchase(need: Need): Purchase {
   const { product, total, packages } = need;
   const size = usualSize(product);
   if (total === 0 && packages === 0) {
-    return size === null
-      ? { quantity: "", count: null, size: null }
-      : purchase(1, size, product.unit);
+    return size === null ? { quantity: "", count: null, size: null } : purchase(1, size, product);
   }
   if (size !== null) {
-    return purchase(roundUp(total / size + packages), size, product.unit);
+    return purchase(roundUp(total / size + packages), size, product);
   }
   if (total === 0 || product.unit === "stuks") {
-    return purchase(roundUp(total + packages), null, product.unit);
+    return purchase(roundUp(total + packages), null, product);
   }
   // Without a known size we can only tell how much it has to be. This is not
   // a size to remember: nobody sells 330 g because a recipe needs that.
@@ -110,7 +152,7 @@ export function formatNeed({ product, total, packages, loose }: Need): string {
   const rounded =
     product.unit === "stuks" ? Math.round(total * 100) / 100 : Math.ceil(total - 1e-6);
   return [
-    total > 0 && formatSize(rounded, product.unit),
+    total > 0 && formatStock(rounded, product),
     packages > 0 &&
       `${formatAmount(packages, "stuks")} ${packages > 1 ? "verpakkingen" : "verpakking"}`,
     ...loose,

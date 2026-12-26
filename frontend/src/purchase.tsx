@@ -3,7 +3,7 @@ import {
   addPurchases,
   type BaseUnit,
   baseUnitFor,
-  formatSize,
+  formatStock,
   parseLine,
   parsePurchase,
   parseSize,
@@ -47,7 +47,9 @@ function Sizes({ product, value, onChange }: SizesProps) {
           aria-pressed={amount === value}
           onClick={() => onChange(amount === value ? null : amount)}
         >
-          {[nameOf(amount), formatSize(amount, product.unit)].filter(Boolean).join(" ")}
+          {nameOf(amount)
+            ? `${nameOf(amount)} (${formatStock(amount, product)})`
+            : formatStock(amount, product)}
         </button>
       ))}
       {typed === null ? (
@@ -272,7 +274,7 @@ export function addToList(sync: Sync, product: Product, extra: Purchase): void {
     // That one is in the cart and for something else, so start again.
     sync.change({ type: "check", id: item.id, checked: false });
   }
-  const purchase = item.checked ? extra : addPurchases(item, extra, product.unit);
+  const purchase = item.checked ? extra : addPurchases(item, extra, product);
   sync.change({ type: "edit", id: item.id, product_id: product.id, ...pick(purchase) });
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { DEFAULT_THAW_HOURS, type Thaw } from "./allocation";
-import { formatSize } from "./amounts";
+import { formatStock } from "./amounts";
 import { shortDay, toDay, today } from "./dates";
 import { Field } from "./fields";
 import { newId, type Product } from "./model";
@@ -62,7 +62,7 @@ export const thawNames = (thaw: Thaw) =>
   thaw.parts
     .map(({ lot, product, amount }) => {
       const taken = amount ?? lot.amount;
-      return taken === null ? product.name : `${product.name} (${formatSize(taken, product.unit)})`;
+      return taken === null ? product.name : `${product.name} (${formatStock(taken, product)})`;
     })
     .join(", ");
 

@@ -83,6 +83,7 @@ test.each<[string, BaseUnit, number | null]>([
 ])("reads size %s in %s", (text, unit, size) => expect(parseSize(text, unit)).toBe(size));
 
 const PEANUT_BUTTER = { unit: "g" as const, units: [{ name: "", amount: 350 }] };
+const GARLIC = { unit: "stuks" as const, units: [{ name: "bol", amount: 8 }] };
 const EGGS = { unit: "stuks" as const, units: [{ name: "", amount: 10 }] };
 
 test.each([
@@ -108,17 +109,24 @@ test.each([
     2,
     8,
   ],
-  ["2 pakken", null, EGGS, "2", 2, null],
+  ["2 pakken", null, EGGS, "2 × 10 stuks", 2, 10],
+  ["2 bollen", null, GARLIC, "2 bollen", 2, 8],
+  ["1 bol", 8, GARLIC, "1 bol", 1, 8],
+  ["2", 8, GARLIC, "2 bollen", 2, 8],
+  ["2", null, GARLIC, "2 tenen", 2, null],
+  ["3 tenen", 8, GARLIC, "3 tenen", 3, null],
   ["2 pakken", 350, undefined, "2 pakken", null, null],
 ])("reads quantity %s with size %s", (text, chosen, product, quantity, count, size) =>
   expect(parsePurchase(text, chosen, product)).toEqual({ quantity, count, size }),
 );
 
+const GRAMS = { unit: "g" as const, units: [] };
+
 test("buys both", () => {
-  const pot = purchase(1, 350, "g");
+  const pot = purchase(1, 350, GRAMS);
   const none = { quantity: "", count: null, size: null };
-  expect(addPurchases(pot, purchase(2, 350, "g"), "g")).toEqual(purchase(3, 350, "g"));
-  expect(addPurchases(pot, purchase(1, 600, "g"), "g").quantity).toBe("350 g + 600 g");
-  expect(addPurchases(pot, none, "g")).toEqual(pot);
-  expect(addPurchases(none, pot, "g")).toEqual(pot);
+  expect(addPurchases(pot, purchase(2, 350, GRAMS), GRAMS)).toEqual(purchase(3, 350, GRAMS));
+  expect(addPurchases(pot, purchase(1, 600, GRAMS), GRAMS).quantity).toBe("350 g + 600 g");
+  expect(addPurchases(pot, none, GRAMS)).toEqual(pot);
+  expect(addPurchases(none, pot, GRAMS)).toEqual(pot);
 });
