@@ -12,6 +12,8 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Een product kan “altijd in huis” zijn, zoals water. Het komt dan niet op de boodschappenlijst en ontbreekt nooit.
 - In de planning kies je per dag wat jullie eten, met een recept of alleen een naam. “Lijst maken” zet wat daarvoor nodig is op de boodschappenlijst, samen met wat jullie elke week kopen.
 - Een product kan maten hebben, zoals 350 g en 600 g. De laatst gekozen maat staat de volgende keer klaar.
+- Geef je bij knoflook de maat van een bol de naam “bol”, dan toont de app bollen en tenen.
+- Is er volgens de voorraad maar net genoeg van iets dat een schatting is, dan vraagt “Lijst maken” om dat even te controleren.
 - Bij Voorraad zie je wat er in de kast, koelkast en vriezer ligt. Je vult het zelf aan, of via “Opruimen” na het boodschappen doen. “Gekookt” boekt de ingrediënten af. Dit kan allemaal ook zonder bereik.
 - Bij het inplannen staan bovenaan de recepten waarvoor het meeste al in huis is, met wat er nog ontbreekt. Wat voor een andere geplande maaltijd nodig is, telt niet mee.
 - Een maaltijd zonder recept kan losse producten hebben, zoals een rollade en rodekool. Die tellen dan mee voor de voorraad, de boodschappen en het ontdooien.

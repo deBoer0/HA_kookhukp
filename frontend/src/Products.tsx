@@ -392,8 +392,8 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
         </p>
         {form.unit === "stuks" && (
           <p className="hint">
-            Zit er meer in een verpakking, vul dan in hoeveel. Een bol knoflook is bijvoorbeeld 8
-            stuks, en een teen in een recept telt dan als 1 stuk.
+            Zit er meer in een verpakking, vul dan in hoeveel. Geef je bij knoflook een maat van 8
+            stuks de naam bol, dan toont de app bollen en tenen.
           </p>
         )}
         {form.units.map((unit) => (

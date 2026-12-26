@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { allocateInOrder } from "./allocation";
 import type { BaseUnit } from "./amounts";
 import { byId, type Ingredient, type Lot, type Meal, type Product, type Recipe } from "./model";
-import { collectNeeds, formatNeed, suggestPurchase } from "./needs";
+import { collectNeeds, findDoubts, formatNeed, suggestPurchase } from "./needs";
 
 const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number | null = null) =>
   ({
@@ -103,6 +103,12 @@ test("buys garlic by the bulb and uses it by the clove", () => {
   const garlic = [product("knoflook", "stuks", [8])];
   expect(buy(garlic, recipes, [meal("a")])[0]).toMatchObject({ text: "3 stuks", buy: "8 stuks" });
   expect(buy(garlic, recipes, [meal("a"), meal("b")])[0]?.buy).toBe("2 × 8 stuks");
+  const named = [{ ...garlic[0]!, units: [{ name: "bol", amount: 8 }] }];
+  expect(buy(named, recipes, [meal("a")])[0]).toMatchObject({ text: "3 tenen", buy: "1 bol" });
+  expect(buy(named, recipes, [meal("a"), meal("b")])[0]).toMatchObject({
+    text: "11 tenen",
+    buy: "2 bollen",
+  });
 });
 
 test("does not expect you to buy a pinch of salt or what may be left out", () => {
@@ -148,4 +154,23 @@ test("a meal without a recipe needs its own products, also without an amount", (
     ["ui", 9, false, ["Zondag"]],
   ]);
   expect(suggestPurchase(needs[1]!)).toEqual({ quantity: "450 g", count: 1, size: 450 });
+});
+
+test("asks to look when there is just enough of an estimate", () => {
+  const garlic = { ...product("knoflook", "stuks"), units: [{ name: "bol", amount: 8 }] };
+  const rice = product("rijst", "g", [1000]);
+  const lot = (product_id: string, size: number, amount: number, opened: boolean) =>
+    ({ id: product_id, product_id, size, amount, opened, place: "pantry" }) as Lot;
+  const recipes = [recipe("a", [line("knoflook", 2, "teen"), line("rijst", 500)])];
+  const doubts = (stock: Lot[]) =>
+    findDoubts(allocateInOrder([meal("a")], recipes, [garlic, rice], stock), stock).map(
+      ({ product, taken, total }) => [product.id, taken, total],
+    );
+  expect(doubts([lot("knoflook", 8, 4, true)])).toEqual([["knoflook", 2, 4]]);
+  expect(doubts([lot("knoflook", 8, 5, true)])).toEqual([]);
+  // Not enough: that goes on the list anyway.
+  expect(doubts([lot("knoflook", 8, 1, true)])).toEqual([]);
+  // A closed pack is no estimate, an open one is.
+  expect(doubts([lot("rijst", 1000, 1000, false)])).toEqual([]);
+  expect(doubts([lot("rijst", 1000, 600, true)])).toEqual([["rijst", 500, 600]]);
 });

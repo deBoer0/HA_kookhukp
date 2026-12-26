@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { allocateInOrder, candidates, type Line } from "./allocation";
-import { formatSize, parseSize } from "./amounts";
+import { formatStock, parseSize } from "./amounts";
 import { byId, type CookbookRows, type Lot, type Meal, type Take } from "./model";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { formatRounded, formatTotal, totalOf } from "./lots";
@@ -59,7 +59,7 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
   const proposed = ({ line, lots }: Row) => {
     const taken = line.takes.reduce((sum, take) => sum + (take.amount ?? 0), 0);
     return taken > 0
-      ? formatSize(Math.round(taken * 10) / 10, products.get(lots[0]!.product_id)!.unit)
+      ? formatStock(Math.round(taken * 10) / 10, products.get(lots[0]!.product_id)!)
       : "";
   };
 
@@ -133,7 +133,7 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
                       <span className="person">
                         {`van ${total}`}
                         {names.some((name) => name !== product.name) && ` (${names.join(", ")})`}
-                        {!enough && `, nodig is ${formatRounded(row.line.needed!, product.unit)}`}
+                        {!enough && `, nodig is ${formatRounded(row.line.needed!, product)}`}
                       </span>
                       <input
                         aria-label={`Gebruikt van ${product.name}`}

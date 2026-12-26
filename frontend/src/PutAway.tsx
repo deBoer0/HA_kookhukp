@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatPurchase, formatSize, type Purchase } from "./amounts";
+import { formatPurchase, formatStock, type Purchase } from "./amounts";
 import { type Item, findProduct, newId, type Place, type Product } from "./model";
 import { readQuantity } from "./lots";
 import { EditPurchase, ensureProduct, pick } from "./purchase";
@@ -116,8 +116,8 @@ export function PutAway() {
     const amount =
       product && lot && lot.amount !== null
         ? lot.size === null
-          ? formatSize(lot.amount, product.unit)
-          : formatPurchase(lot.amount / lot.size, lot.size, product.unit)
+          ? formatStock(lot.amount, product)
+          : formatPurchase(lot.amount / lot.size, lot.size, product)
         : purchase.quantity;
     return (
       <li key={item.id} className="put-away">

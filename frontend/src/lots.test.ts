@@ -2,7 +2,10 @@ import { expect, test } from "vitest";
 import { byId, type Lot, type Meal, type Product, type StockChange } from "./model";
 import {
   applyStockOps,
+  changesToTotal,
+  readTotal,
   describePacks,
+  formatTotal,
   isLastOpened,
   readQuantity,
   toFoundLot,
@@ -113,6 +116,14 @@ test("knows when the last pack is open", () => {
   expect(isLastOpened([lot({ amount: null, size: null })])).toBe(false);
 });
 
+test("shows garlic in bulbs until one is open", () => {
+  const garlic = { unit: "stuks", units: [{ name: "bol", amount: 8 }] } as unknown as Product;
+  const bulbs = lot({ size: 8, amount: 16 });
+  expect(formatTotal([bulbs], garlic)).toBe("2 bollen");
+  expect(formatTotal([{ ...bulbs, amount: 13, opened: true }], garlic)).toBe("± 13 tenen");
+  expect(formatTotal([bulbs, lot({ size: null, amount: 2 })], garlic)).toBe("18 tenen");
+});
+
 test("less than a pack is an open one", () => {
   const rice = {
     unit: "g",
@@ -153,4 +164,20 @@ test.each([
     units: [{ name: "", amount: 400 }],
   } as unknown as Product;
   expect(readQuantity(bought, tomatoes)).toEqual({ size, amount });
+});
+
+test("corrects how much there is", () => {
+  const garlic = {
+    unit: "stuks",
+    teaspoon: null,
+    units: [{ name: "bol", amount: 8 }],
+  } as unknown as Product;
+  expect(
+    ["3", "3 tenen", "1 bol", "0", "geen idee"].map((text) => readTotal(text, garlic)),
+  ).toEqual([3, 3, 8, 0, null]);
+  const lots = [lot({ id: "a", amount: 8 }), lot({ id: "b", amount: 4, opened: true })];
+  const change = (id: string, amount: number) => ({ type: "stock_change", id, amount });
+  expect(changesToTotal(lots, 6)).toEqual([change("b", -4), change("a", -2)]);
+  expect(changesToTotal(lots, 14)).toEqual([change("b", 2)]);
+  expect(changesToTotal(lots, 12)).toEqual([]);
 });

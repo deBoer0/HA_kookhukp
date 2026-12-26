@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { allocate, allocateInOrder, findThaws, type Line, type Thaw } from "./allocation";
-import { type Purchase } from "./amounts";
+import { isInCloves, type Purchase } from "./amounts";
 import { addDays, daysBetween, longDay, mondayOf, shortDay, today, weekTitle } from "./dates";
 import { Field, SaveButton } from "./fields";
 import {
@@ -27,13 +27,28 @@ import {
   SLOT_NAMES,
   SLOTS,
 } from "./model";
-import { collectNeeds, formatNeed, isShort, type Need, suggestPurchase } from "./needs";
+import {
+  collectNeeds,
+  type Doubt,
+  findDoubts,
+  formatNeed,
+  isShort,
+  type Need,
+  suggestPurchase,
+} from "./needs";
 import { hasProducts } from "./parts";
 import { addToList, EditPurchase, findItem, pick } from "./purchase";
 import { requestProblem, servings, Stepper } from "./Recipes";
 import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
 import { familyOf, isFor, mainRecipes, usualVariant } from "./variants";
-import { formatRounded, formatTotal, isLastOpened, totalOf } from "./lots";
+import {
+  changesToTotal,
+  formatRounded,
+  formatTotal,
+  isLastOpened,
+  readTotal,
+  totalOf,
+} from "./lots";
 import { suggest, type Suggestion } from "./suggestions";
 import { ThawLine, ThawTime, thawDeadline, thawNames } from "./thaw";
 
@@ -136,7 +151,7 @@ function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urge
   const notes: { text: string; urgent: boolean }[] = [];
   for (const line of mergeLines(lines)) {
     const { product, needed, missing, takes } = line;
-    const size = (amount: number) => formatRounded(amount, product.unit);
+    const size = (amount: number) => formatRounded(amount, product);
     if (isShort(line)) {
       if (takes.length && needed !== null && missing !== null) {
         const left = `${size(needed - missing)} over`;
@@ -162,6 +177,68 @@ function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urge
     notes.push({ text: `Niet in huis: ${absent.join(", ")}`, urgent: false });
   }
   return notes;
+}
+
+interface DoubtRowProps {
+  doubt: Doubt;
+  onOk: () => void;
+  onAmount: (total: number) => void;
+  onBuy: () => void;
+}
+
+/** Ask to look in the cupboard before we rely on an estimate. */
+function DoubtRow({ doubt, onOk, onAmount, onBuy }: DoubtRowProps) {
+  const { product, taken, total } = doubt;
+  const [text, setText] = useState<string | null>(null);
+  const typed = text === null ? null : readTotal(text, product);
+  const unit = isInCloves(product) ? "tenen" : product.unit;
+  return (
+    <li className="put-away">
+      <div className="extra doubt">
+        <span className="product">{product.name}</span>
+        <p className="person">
+          {`${formatRounded(taken, product)} nodig, volgens de voorraad is er ongeveer ${formatRounded(total, product)}`}
+        </p>
+        {text === null ? (
+          <div className="chips" role="group" aria-label={`${product.name} controleren`}>
+            <button type="button" className="chip" onClick={onOk}>
+              Genoeg
+            </button>
+            <button type="button" className="chip" onClick={() => setText("")}>
+              Aantal aanpassen
+            </button>
+            <button type="button" className="chip" onClick={onBuy}>
+              Op de lijst
+            </button>
+          </div>
+        ) : (
+          <form
+            className="new-size"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (typed !== null) {
+                onAmount(typed);
+              }
+            }}
+          >
+            <input
+              aria-label={`Hoeveel ${product.name} is er nog?`}
+              placeholder={`Hoeveel ${unit}?`}
+              value={text}
+              maxLength={20}
+              autoFocus
+              autoComplete="off"
+              enterKeyHint="done"
+              onChange={(event) => setText(event.target.value)}
+            />
+            <button type="submit" className="secondary" disabled={typed === null}>
+              Klaar
+            </button>
+          </form>
+        )}
+      </div>
+    </li>
+  );
 }
 
 interface DayProps {
@@ -749,6 +826,8 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
   const { state, sync, showToast, navigate } = useShell();
   const [skipped, setSkipped] = useState<string[]>([]);
   const [changes, setChanges] = useState<Record<string, Partial<Proposal>>>({});
+  // Products of which someone has looked how much there is.
+  const [looked, setLooked] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -773,6 +852,12 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
   );
   const inHouse = (product: Product) =>
     cookbook.stock.filter((lot) => lot.product_id === product.id);
+  const isListed = (product: Product) =>
+    findItem(state.items, product.name, product)?.checked === false;
+  const planned = new Set(collectNeeds(meals, recipes, products).map((need) => need.product.id));
+  const doubts = findDoubts(allocated, cookbook.stock).filter(
+    ({ product }) => planned.has(product.id) && !looked.includes(product.id) && !isListed(product),
+  );
   const missing = byProduct(collectNeeds(meals, recipes, products, allocated));
   const forMeals = collectNeeds(meals, recipes, products)
     .map((need) => {
@@ -961,10 +1046,43 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
             })}
           </div>
         )}
+        {doubts.length > 0 && (
+          <section>
+            <h2 className="spaced">Even controleren</h2>
+            <p className="hint">
+              Hier is maar net genoeg van en het aantal is een schatting. Kijk of het klopt.
+            </p>
+            <ul>
+              {doubts.map((doubt) => {
+                const { id } = doubt.product;
+                const done = () => setLooked([...looked, id]);
+                return (
+                  <DoubtRow
+                    key={id}
+                    doubt={doubt}
+                    onOk={done}
+                    onAmount={(total) => {
+                      changesToTotal(doubt.lots, total).forEach((op) => sync.change(op));
+                      done();
+                    }}
+                    onBuy={() => {
+                      change(`meal:${id}`, { checked: true });
+                      done();
+                    }}
+                  />
+                );
+              })}
+            </ul>
+          </section>
+        )}
         {forMeals.length > 0 && (
           <section>
             <h2 className="spaced">Voor de maaltijden</h2>
-            <ul>{forMeals.map(row)}</ul>
+            <ul>
+              {forMeals
+                .filter(({ product }) => !doubts.some((doubt) => doubt.product.id === product.id))
+                .map(row)}
+            </ul>
           </section>
         )}
         {weekly.length > 0 && (
