@@ -71,7 +71,8 @@ export interface Lot {
 /** What is set in Home Assistant. There is one of these. */
 export interface Settings {
   id: string;
-  meal_times: Record<Slot, string>;
+  /** Dessert has none: it comes with dinner. */
+  meal_times: Record<Exclude<Slot, "dessert">, string>;
   remind_at: string;
   removed: boolean;
   rev: number;
@@ -93,6 +94,8 @@ export interface Recipe {
   name: string;
   /** The main recipe. Missing in what a phone kept from before version 0.7.0. */
   variant_of?: string | null;
+  /** For which meals it is. Missing in what a phone kept from before version 0.11.0. */
+  kinds?: Slot[];
   servings: number;
   minutes: number | null;
   method: string;
@@ -104,7 +107,7 @@ export interface Recipe {
   rev: number;
 }
 
-export type Slot = "breakfast" | "lunch" | "dinner";
+export type Slot = "breakfast" | "lunch" | "dinner" | "dessert";
 
 export interface Meal {
   id: string;
@@ -323,7 +326,17 @@ export function applyOps(items: Items, ops: Op[]): Items {
   return result;
 }
 
-export const SLOTS: Slot[] = ["breakfast", "lunch", "dinner"];
+export const SLOTS: Slot[] = ["breakfast", "lunch", "dinner", "dessert"];
+
+export const SLOT_NAMES: Record<Slot, string> = {
+  breakfast: "Ontbijt",
+  lunch: "Lunch",
+  dinner: "Avondeten",
+  dessert: "Dessert",
+};
+
+/** Until version 0.11.0 all recipes were for dinner. */
+export const kindsOf = (recipe: Recipe): Slot[] => recipe.kinds ?? ["dinner"];
 
 export const byMoment = (a: Meal, b: Meal) =>
   a.date.localeCompare(b.date) ||

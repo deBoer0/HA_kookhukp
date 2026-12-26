@@ -1,9 +1,17 @@
 import { useState } from "react";
 import { formatAmount } from "./amounts";
-import { byId, type CookbookRows, type Recipe } from "./model";
+import {
+  byId,
+  type CookbookRows,
+  kindsOf,
+  type Recipe,
+  type Slot,
+  SLOT_NAMES,
+  SLOTS,
+} from "./model";
 import { flatten } from "./parts";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
-import { familyOf, mainRecipes } from "./variants";
+import { familyOf, isFor, mainRecipes } from "./variants";
 
 /** What to tell when saving fails for a reason that is the same everywhere. */
 export const requestProblem = (code: string) =>
@@ -33,7 +41,13 @@ function matches(
   return words.every((word) => text.includes(word));
 }
 
-export function Recipes() {
+const kindText = (recipe: Recipe) =>
+  kindsOf(recipe)
+    .map((slot) => SLOT_NAMES[slot])
+    .join(", ")
+    .toLocaleLowerCase("nl");
+
+export function Recipes({ kind }: { kind?: Slot }) {
   const { state, navigate } = useShell();
   const [search, setSearch] = useState("");
   const { cookbook } = state;
@@ -44,7 +58,14 @@ export function Recipes() {
   const recipes = byId(cookbook?.recipes ?? []);
   // Someone who searches may be looking for a variant.
   const listed = words.length ? (cookbook?.recipes ?? []) : mainRecipes(cookbook?.recipes ?? []);
-  const found = listed.filter((recipe) => matches(recipe, words, productText, recipes));
+  const found = listed.filter(
+    (recipe) =>
+      (!kind ||
+        (words.length
+          ? kindsOf(recipe).includes(kind)
+          : isFor(recipe, kind, cookbook?.recipes ?? []))) &&
+      matches(recipe, words, productText, recipes),
+  );
   const variantText = (recipe: Recipe) => {
     if (recipe.variant_of) {
       const main = recipes.get(recipe.variant_of);
@@ -65,7 +86,7 @@ export function Recipes() {
               <button
                 type="button"
                 className="primary grow"
-                onClick={() => navigate({ page: "edit-recipe" })}
+                onClick={() => navigate({ page: "edit-recipe", kind })}
               >
                 Nieuw recept
               </button>
@@ -80,18 +101,37 @@ export function Recipes() {
             {cookbook.recipes.length === 0 ? (
               <p className="empty">Er staan nog geen recepten in. Begin met jullie favoriet.</p>
             ) : (
-              <input
-                type="search"
-                className="search"
-                aria-label="Zoeken in recepten"
-                placeholder="Zoek op naam of ingrediënt"
-                value={search}
-                enterKeyHint="search"
-                onChange={(event) => setSearch(event.target.value)}
-              />
+              <>
+                <input
+                  type="search"
+                  className="search"
+                  aria-label="Zoeken in recepten"
+                  placeholder="Zoek op naam of ingrediënt"
+                  value={search}
+                  enterKeyHint="search"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                <div className="chips" role="group" aria-label="Soort recept">
+                  {[undefined, ...SLOTS].map((slot) => (
+                    <button
+                      key={slot ?? "all"}
+                      type="button"
+                      className="chip"
+                      aria-pressed={kind === slot}
+                      onClick={() => navigate({ page: "recipes", kind: slot }, true)}
+                    >
+                      {slot ? SLOT_NAMES[slot] : "Alles"}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
             {cookbook.recipes.length > 0 && found.length === 0 && (
-              <p className="empty">Geen recept gevonden voor “{search.trim()}”.</p>
+              <p className="empty">
+                {words.length
+                  ? `Geen recept gevonden voor “${search.trim()}”.`
+                  : `Er is nog geen recept voor ${SLOT_NAMES[kind!].toLocaleLowerCase("nl")}.`}
+              </p>
             )}
             {found.length > 0 && (
               <ul aria-label="Recepten">
@@ -102,6 +142,7 @@ export function Recipes() {
                     details={[
                       recipe.minutes && `${recipe.minutes} min`,
                       servings(recipe.servings),
+                      kindText(recipe) !== "avondeten" && kindText(recipe),
                       variantText(recipe),
                     ]}
                     onClick={() => navigate({ page: "recipe", id: recipe.id })}
@@ -212,12 +253,15 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
         ) : undefined}
       </Header>
       <main>
-        {(recipe.minutes || recipe.source) && (
-          <p className="meta">
-            {recipe.minutes && <span>{recipe.minutes} minuten</span>}
-            {recipe.source && <Source source={recipe.source} />}
-          </p>
-        )}
+        <p className="meta">
+          <span>
+            {kindsOf(recipe)
+              .map((slot) => SLOT_NAMES[slot])
+              .join(", ")}
+          </span>
+          {recipe.minutes && <span>{recipe.minutes} minuten</span>}
+          {recipe.source && <Source source={recipe.source} />}
+        </p>
 
         {family.length > 1 && (
           <div className="chips" role="group" aria-label="Varianten">

@@ -11,6 +11,9 @@ QUANTITY = vol.All(str, vol.Strip, vol.Length(max=100))
 AMOUNT = vol.All(vol.Any(int, float), vol.Range(min=0, min_included=False, max=1e6))
 REV = vol.All(int, vol.Range(min=0))
 
+# When something is eaten, in the order of the day.
+SLOTS = ["breakfast", "lunch", "dinner", "dessert"]
+
 IDS = vol.All([ID], vol.Length(min=1, max=1000))
 
 

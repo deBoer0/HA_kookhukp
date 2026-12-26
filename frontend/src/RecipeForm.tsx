@@ -13,9 +13,13 @@ import {
   byId,
   type CookbookRequest,
   type CookbookRows,
+  kindsOf,
   newId,
   type Recipe,
   sameName,
+  type Slot,
+  SLOT_NAMES,
+  SLOTS,
 } from "./model";
 import { contains } from "./parts";
 import { requestProblem } from "./Recipes";
@@ -28,6 +32,8 @@ interface Draft {
   base_rev: number;
   /** The main recipe, if this is a variant. */
   variant_of?: string | null;
+  /** Missing in a draft from before version 0.11.0. */
+  kinds?: Slot[];
   name: string;
   servings: string;
   minutes: string;
@@ -38,11 +44,12 @@ interface Draft {
   adding: Line;
 }
 
-function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows): Draft {
+function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows, kind?: Slot): Draft {
   return {
     id: recipe?.id ?? newId(),
     base_rev: recipe?.rev ?? 0,
     variant_of: recipe?.variant_of ?? null,
+    kinds: recipe ? kindsOf(recipe) : [kind ?? "dinner"],
     name: recipe?.name ?? "",
     servings: String(recipe?.servings ?? 4),
     minutes: recipe?.minutes ? String(recipe.minutes) : "",
@@ -77,6 +84,10 @@ function toRequest(draft: Draft, known: Known): CookbookRequest | string {
   if (!draft.name.trim()) {
     return "Geef het recept een naam.";
   }
+  const kinds = draft.kinds ?? ["dinner"];
+  if (kinds.length === 0) {
+    return "Kies waarvoor het recept is, zoals lunch of avondeten.";
+  }
   const servings = wholeNumber(draft.servings, 100);
   if (servings === null) {
     return "Vul bij porties een heel getal van 1 tot 100 in.";
@@ -97,6 +108,7 @@ function toRequest(draft: Draft, known: Known): CookbookRequest | string {
     recipe: {
       name: draft.name.trim(),
       variant_of: draft.variant_of ?? null,
+      kinds,
       servings,
       minutes,
       method: draft.method.trim(),
@@ -113,9 +125,11 @@ interface EditRecipeProps {
   copy?: string;
   /** The id for the variant, that the meal form is waiting for. */
   newId?: string;
+  /** What a new recipe is probably for. */
+  kind?: Slot;
 }
 
-export function EditRecipe({ id, copy, newId: variantId }: EditRecipeProps) {
+export function EditRecipe({ id, copy, newId: variantId, kind }: EditRecipeProps) {
   const { state, sync } = useShell();
   const draftKey = `recipe:${id ?? (copy ? `variant:${copy}` : "new")}`;
   const [saved, setSaved] = useState<{ draft?: Draft } | null>(null);
@@ -151,7 +165,9 @@ export function EditRecipe({ id, copy, newId: variantId }: EditRecipeProps) {
   }
   const draft =
     saved.draft ??
-    (copy && recipe ? startVariant(recipe, state.cookbook) : startDraft(recipe, state.cookbook));
+    (copy && recipe
+      ? startVariant(recipe, state.cookbook)
+      : startDraft(recipe, state.cookbook, kind));
   return (
     <RecipeForm
       key={attempt}
@@ -331,6 +347,33 @@ function RecipeForm(props: RecipeFormProps) {
             />
           )}
         </Field>
+        <div className="field">
+          <strong>Voor</strong>
+          <div className="chips" role="group" aria-label="Voor">
+            {SLOTS.map((slot) => {
+              const kinds = draft.kinds ?? ["dinner"];
+              const chosen = kinds.includes(slot);
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  className="chip"
+                  aria-pressed={chosen}
+                  onClick={() =>
+                    change({
+                      // In the order of the day, like the server does.
+                      kinds: SLOTS.filter((other) =>
+                        other === slot ? !chosen : kinds.includes(other),
+                      ),
+                    })
+                  }
+                >
+                  {SLOT_NAMES[slot]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <div className="fields">
           <Field label="Porties">
             {(id) => (

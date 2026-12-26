@@ -1470,5 +1470,113 @@
    ]
   },
   "thaws": []
+ },
+ {
+  "name": "dessert comes after dinner, at the same time",
+  "now": "2026-12-24T12:00",
+  "products": [
+   {
+    "id": "ijs",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": 1
+   }
+  ],
+  "lots": [
+   {
+    "id": "a",
+    "product_id": "ijs",
+    "size": null,
+    "amount": 300,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "ijs",
+      "amount": 200,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-24",
+    "slot": "dessert",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   },
+   {
+    "id": "2",
+    "date": "2026-12-24",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 4,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "2": [
+    {
+     "needed": 200,
+     "missing": 0,
+     "takes": [
+      [
+       "a",
+       200
+      ]
+     ]
+    }
+   ],
+   "1": [
+    {
+     "needed": 200,
+     "missing": 100,
+     "takes": [
+      [
+       "a",
+       100
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-24T17:00",
+    "parts": [
+     [
+      "a",
+      null
+     ]
+    ]
+   },
+   {
+    "meal": "2",
+    "latest": "2026-12-24T17:00",
+    "parts": [
+     [
+      "a",
+      null
+     ]
+    ]
+   }
+  ]
  }
 ]

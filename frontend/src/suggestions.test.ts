@@ -95,3 +95,12 @@ test("what cannot thaw in time comes last", () => {
     ["kip", true],
   ]);
 });
+
+test("only recipes for this meal are suggested", () => {
+  const recipes = [
+    recipe("ontbijt", [line("ui")], { kinds: ["breakfast"] }),
+    recipe("beide", [line("ui")], { kinds: ["lunch", "dinner"] }),
+    recipe("van vroeger", [line("ui")]),
+  ];
+  expect(names({ recipes, stock: [lot("ui")] })).toEqual(["beide", "van vroeger"]);
+});

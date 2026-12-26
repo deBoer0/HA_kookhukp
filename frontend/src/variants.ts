@@ -1,6 +1,6 @@
 /** Recipes that are a variant of another one, such as noodles with chicken instead of beef. */
 
-import { byName, type Meal, type Recipe } from "./model";
+import { byName, kindsOf, type Meal, type Recipe, type Slot } from "./model";
 
 /** The id of the main recipe. */
 export const mainIdOf = (recipe: Recipe) => recipe.variant_of ?? recipe.id;
@@ -16,6 +16,10 @@ export function mainRecipes(recipes: Recipe[]): Recipe[] {
   const ids = new Set(recipes.map((recipe) => recipe.id));
   return recipes.filter((recipe) => !recipe.variant_of || !ids.has(recipe.variant_of));
 }
+
+/** Whether the recipe, or a variant of it, is for this meal. */
+export const isFor = (recipe: Recipe, slot: Slot, recipes: Recipe[]) =>
+  familyOf(recipe, recipes).some((other) => kindsOf(other).includes(slot));
 
 /** The variant that was planned last, or else the newest: it was made for a reason. */
 export function usualVariant(recipe: Recipe, recipes: Recipe[], meals: Meal[]): Recipe {

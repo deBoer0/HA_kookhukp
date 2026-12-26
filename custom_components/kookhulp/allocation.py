@@ -13,6 +13,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .stock import usual_size
+from .validation import SLOTS
 
 # One of each unit in grams or milliliters, which is about the same.
 _MEASURES = {
@@ -28,7 +29,6 @@ _MEASURES = {
 _PACKAGES = ("blik", "pot", "pak", "pakje", "zak", "zakje", "bakje", "bol")
 # What is in a pack of something that is counted, such as 8 cloves in a bulb.
 _PIECES = ("teen", "plak", "blokje", "takje", "blaadje")
-_SLOTS = ["breakfast", "lunch", "dinner"]
 
 # For something in the freezer of which nobody has said how long it takes.
 DEFAULT_THAW_HOURS = 24
@@ -119,7 +119,7 @@ def allocate(
     }
     result: dict[str, list[dict[str, Any]]] = {}
     for meal in sorted(
-        meals, key=lambda meal: (meal["date"], _SLOTS.index(meal["slot"]), meal["id"])
+        meals, key=lambda meal: (meal["date"], SLOTS.index(meal["slot"]), meal["id"])
     ):
         lines = result.setdefault(meal["id"], [])
         # Without a recipe the meal has its own ingredients, if any.
@@ -193,7 +193,8 @@ def find_thaws(
     for meal in data["meals"]:
         eaten_at = datetime.combine(
             date.fromisoformat(meal["date"]),
-            time.fromisoformat(meal_times[meal["slot"]]),
+            # Dessert comes with dinner.
+            time.fromisoformat(meal_times.get(meal["slot"], meal_times["dinner"])),
             zone,
         )
         if not meal["cooked"] and eaten_at > now:

@@ -93,6 +93,7 @@ def test_update_corrects_spices(
     database.conn.executescript(
         "ALTER TABLE product DROP COLUMN teaspoon;"
         "ALTER TABLE recipe DROP COLUMN variant_of;"
+        "ALTER TABLE recipe DROP COLUMN kinds;"
         "ALTER TABLE meal DROP COLUMN ingredients; PRAGMA user_version = 5;"
     )
     database.close()
