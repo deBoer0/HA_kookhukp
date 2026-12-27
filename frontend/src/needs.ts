@@ -83,7 +83,13 @@ export interface Doubt {
   taken: number;
   total: number;
   lots: Lot[];
+  /** The ids of the meals that take it. */
+  meals: string[];
 }
+
+/** Up to how many times what is needed we ask to look. */
+const DOUBT_CLOVES = 2;
+const DOUBT_OPEN_PACK = 1.5;
 
 /**
  * Products of which there is just enough, while nobody knows exactly how much
@@ -91,9 +97,11 @@ export interface Doubt {
  */
 export function findDoubts(allocated: ReadonlyMap<string, Line[]>, stock: Lot[]): Doubt[] {
   const taken = new Map<string, number>();
+  const meals = new Map<string, string[]>();
   const products = new Map<string, Product>();
   const short = new Set<string>();
-  for (const line of [...allocated.values()].flat()) {
+  const lines = [...allocated].flatMap(([meal, own]) => own.map((line) => ({ meal, line })));
+  for (const { meal, line } of lines) {
     if (line.optional) {
       continue;
     }
@@ -103,6 +111,8 @@ export function findDoubts(allocated: ReadonlyMap<string, Line[]>, stock: Lot[])
     }
     for (const { lot, amount } of line.takes) {
       taken.set(lot.product_id!, (taken.get(lot.product_id!) ?? 0) + (amount ?? 0));
+      const takers = meals.get(lot.product_id!) ?? [];
+      meals.set(lot.product_id!, takers.includes(meal) ? takers : [...takers, meal]);
     }
   }
   return [...products.values()].flatMap((product) => {
@@ -116,8 +126,11 @@ export function findDoubts(allocated: ReadonlyMap<string, Line[]>, stock: Lot[])
       return [];
     }
     const total = lots.reduce((sum, lot) => sum + lot.amount!, 0);
-    // With more than twice as much, a wrong estimate does not matter.
-    return total <= 2 * used + 1e-6 ? [{ product, taken: used, total, lots }] : [];
+    // With more than this, a wrong estimate does not matter.
+    const limit = used * (isInCloves(product) ? DOUBT_CLOVES : DOUBT_OPEN_PACK);
+    return total <= limit + 1e-6
+      ? [{ product, taken: used, total, lots, meals: meals.get(product.id) ?? [] }]
+      : [];
   });
 }
 
@@ -159,4 +172,14 @@ export function formatNeed({ product, total, packages, loose }: Need): string {
   ]
     .filter(Boolean)
     .join(" + ");
+}
+
+/** What an amount in grams is in spoons, for what recipes measure that way. */
+export function inSpoons(amount: number, { unit, teaspoon }: Product): string | null {
+  if (unit !== "g" || !teaspoon) {
+    return null;
+  }
+  const spoons = amount / teaspoon;
+  const [count, name] = spoons >= 3 ? [spoons / 3, "el"] : [spoons, "tl"];
+  return `${formatAmount(Math.max(0.5, Math.round(count * 2) / 2), "")} ${name}`;
 }
