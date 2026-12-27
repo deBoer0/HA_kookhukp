@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { CookbookRows, Ingredient, Lot, Meal, Product, Recipe } from "./model";
-import { suggest } from "./suggestions";
+import { readyToEat, suggest } from "./suggestions";
 
 const NOW = new Date("2026-12-24T12:00:00");
 const MOMENT = { id: "nieuw", date: "2026-12-24", slot: "dinner" } as const;
@@ -104,4 +104,28 @@ test("only recipes for this meal are suggested", () => {
     recipe("kaassaus", [line("ui")], { kinds: ["sauce"] }),
   ];
   expect(names({ recipes, stock: [lot("ui")] })).toEqual(["beide", "van vroeger"]);
+});
+
+test("leftovers of the same name go together, without what another meal takes", () => {
+  const left = (id: string, name: string, amount: number | null, values: Partial<Lot> = {}) =>
+    lot(id, amount, { product_id: null, name, ...values });
+  const cookbook = {
+    ...{ products: [], recipes: [], weekly: [], settings: [] },
+    stock: [
+      left("a", "Soep", 3, { place: "freezer", best_before: "2027-03-01" }),
+      left("b", "soep", 1, { best_before: "2026-12-26" }),
+      left("c", "Nasi", 2, { best_before: null }),
+      left("d", "Lasagne", 1, { best_before: "2026-12-25" }),
+      lot("rijst"),
+    ],
+    meals: [
+      { ...meal("", "2026-12-24"), recipe_id: null, name: "Nasi", leftover: true },
+      { ...meal("", "2026-12-25"), recipe_id: null, name: "Soep", leftover: true },
+    ],
+  } as CookbookRows;
+  expect(readyToEat(cookbook, "2026-12-24", NOW)).toEqual([
+    { name: "Lasagne", amount: 1, places: ["fridge"], best_before: "2026-12-25" },
+    { name: "Soep", amount: 2, places: ["freezer"], best_before: "2027-03-01" },
+    { name: "Nasi", amount: 2, places: ["fridge"], best_before: null },
+  ]);
 });

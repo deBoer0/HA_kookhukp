@@ -14,6 +14,7 @@
         "description": "Choose no phone to send reminders to every phone with the Home Assistant app.",
         "data": {
           "phones": "Phones for thaw reminders",
+          "servings": "Servings of a planned meal",
           "remind_at": "First reminder",
           "remind_again_at": "Second reminder, if nobody confirms",
           "dinner": "Dinner",

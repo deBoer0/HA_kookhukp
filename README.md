@@ -6,6 +6,7 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Zonder bereik kun je de lijst openen, aanvullen en afvinken. De telefoon verstuurt dat zodra er weer verbinding is en de app openstaat.
 - Recepten reken je om naar een ander aantal porties. Recepten en planning kun je zonder bereik lezen; opslaan heeft verbinding nodig, zodat er geen twee versies van een recept ontstaan.
 - Een recept is voor ontbijt, lunch, avondeten of dessert, of voor meer dan een daarvan. Een saus is een eigen soort en staat daardoor niet tussen de maaltijden. Bij een recept geef je aan welke sauzen erbij passen. Bij het inplannen kies je daaruit, of een andere, voor evenveel personen; die tellen mee voor de boodschappen, de voorraad en het ontdooien. De receptenlijst is daarop te filteren, en bij het inplannen staan de recepten die bij de maaltijd passen.
+- Bij het inplannen stel je in voor hoeveel porties jullie meestal koken. Een nieuwe maaltijd begint daarmee, en de hoeveelheden uit het recept rekent de app om.
 - Maak je een recept altijd net anders, maak er dan een variant van. Die hoort bij het hoofdrecept en is bij het inplannen te kiezen.
 - Een recept kan een ingrediënt van een ander recept zijn, zoals pastasaus in pasta bolognese. Voor de boodschappen en de voorraad telt de app dan de ingrediënten van beide.
 - Kruiden meet je in een recept met tl of el en koop je in grammen. De app rekent dat om met het gewicht van een theelepel, dat je per product kunt aanpassen.
@@ -16,6 +17,7 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Is er volgens de voorraad maar net genoeg van iets dat een schatting is, dan vraagt “Lijst maken” om dat even te controleren.
 - Bij Voorraad zie je wat er in de kast, koelkast en vriezer ligt. Je vult het zelf aan, of via “Opruimen” na het boodschappen doen. “Gekookt” boekt de ingrediënten af. Dit kan allemaal ook zonder bereik.
 - Restjes en kant-en-klaar eten, zoals soep, noteer je met een naam en een aantal porties. Na het koken kan dat ook via “Gekookt”. De app stelt een datum voor: 2 dagen in de koelkast, 3 maanden in de vriezer.
+- Restjes en kant-en-klaar eten kies je bij het inplannen net als een recept. De app houdt de porties daarvoor apart, herinnert aan het ontdooien, en boekt ze af met “Opgegeten”.
 - Per product kun je instellen hoeveel dagen het na openen goed blijft. De app onthoudt wanneer een verpakking openging. “Eerst opmaken” bovenaan de voorraad toont wat deze week op moet.
 - Bij het inplannen staan bovenaan de recepten waarvoor het meeste al in huis is, met wat er nog ontbreekt. Wat voor een andere geplande maaltijd nodig is, telt niet mee.
 - Een maaltijd zonder recept kan losse producten hebben, zoals een rollade en rodekool. Die tellen dan mee voor de voorraad, de boodschappen en het ontdooien.

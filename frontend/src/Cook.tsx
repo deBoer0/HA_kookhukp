@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { allocateInOrder, candidates, type Line } from "./allocation";
 import { formatStock, parseSize } from "./amounts";
-import { byId, type CookbookRows, type Lot, type Meal, newId, type Take } from "./model";
+import { byId, type CookbookRows, type Lot, type Meal, newId, productOf, type Take } from "./model";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { LeftoverFields, newLeftover, toLeftoverOp } from "./Leftovers";
 import { formatRounded, formatTotal, totalOf } from "./lots";
@@ -58,12 +58,10 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
     }
   }
 
-  const nameOf = (lot: Lot) => products.get(lot.product_id!)?.name ?? "";
+  const nameOf = (lot: Lot) => productOf(lot, products).name;
   const proposed = ({ line, lots }: Row) => {
     const taken = line.takes.reduce((sum, take) => sum + (take.amount ?? 0), 0);
-    return taken > 0
-      ? formatStock(Math.round(taken * 10) / 10, products.get(lots[0]!.product_id!)!)
-      : "";
+    return taken > 0 ? formatStock(Math.round(taken * 10) / 10, productOf(lots[0]!, products)) : "";
   };
 
   const save = () => {
@@ -75,7 +73,11 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
         continue;
       }
       const { unit, teaspoon } = row.line.product;
-      let wanted = parseSize(text, unit, teaspoon);
+      let wanted = parseSize(
+        row.line.product.leftover ? text.replace(/\s*porties?\s*$/i, "") : text,
+        unit,
+        teaspoon,
+      );
       if (wanted === null) {
         setProblem(`Hoeveel ${row.line.product.name} is er gebruikt? “${text}” is niet te lezen.`);
         return;
@@ -186,7 +188,7 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
             </ul>
           </section>
         )}
-        {!meal.cooked && (
+        {!meal.cooked && !meal.leftover && (
           <section className="lot">
             <h2>Blijft er iets over?</h2>
             <LeftoverFields value={leftover} onChange={setLeftover} />

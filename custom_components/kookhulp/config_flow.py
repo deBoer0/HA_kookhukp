@@ -10,6 +10,8 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     TimeSelector,
@@ -17,7 +19,12 @@ from homeassistant.helpers.selector import (
 import voluptuous as vol
 
 from .const import DOMAIN
-from .settings import CONF_PHONES, DEFAULT_TIMES, async_available_phones
+from .settings import (
+    CONF_PHONES,
+    CONF_SERVINGS,
+    DEFAULT_TIMES,
+    async_available_phones,
+)
 
 
 class KookhulpConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -39,13 +46,17 @@ class KookhulpConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class KookhulpOptionsFlow(OptionsFlowWithReload):
-    """Set when and where reminders come, and when dinner is."""
+    """Set when and where reminders come, and when dinner is, and for how many."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show and save the options."""
         if user_input is not None:
+            if CONF_SERVINGS in user_input:
+                # The selector gives a float.
+                servings = int(user_input[CONF_SERVINGS])
+                user_input = {**user_input, CONF_SERVINGS: servings}
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
         chosen = options.get(CONF_PHONES, [])
@@ -54,7 +65,12 @@ class KookhulpOptionsFlow(OptionsFlowWithReload):
         schema: dict[Any, Any] = {
             vol.Optional(CONF_PHONES, default=chosen): SelectSelector(
                 SelectSelectorConfig(options=phones, multiple=True)
-            )
+            ),
+            # Not a default, so that it can be made empty again.
+            vol.Optional(
+                CONF_SERVINGS,
+                description={"suggested_value": options.get(CONF_SERVINGS)},
+            ): NumberSelector(NumberSelectorConfig(min=1, max=100, step=1, mode="box")),
         }
         for key, default in DEFAULT_TIMES.items():
             schema[vol.Required(key, default=options.get(key, default))] = (

@@ -97,6 +97,7 @@ def test_update_corrects_spices(
         "ALTER TABLE recipe DROP COLUMN kinds;"
         "ALTER TABLE recipe DROP COLUMN sauces;"
         "ALTER TABLE meal DROP COLUMN sauces;"
+        "ALTER TABLE meal DROP COLUMN leftover;"
         "ALTER TABLE meal DROP COLUMN ingredients; PRAGMA user_version = 5;"
     )
     database.close()

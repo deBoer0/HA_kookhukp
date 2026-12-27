@@ -281,6 +281,7 @@ def test_update_keeps_the_stock(database: Database) -> None:
     database.conn.executescript(
         "ALTER TABLE product DROP COLUMN opened_days;"
         "ALTER TABLE meal DROP COLUMN sauces;"
+        "ALTER TABLE meal DROP COLUMN leftover;"
         "ALTER TABLE recipe DROP COLUMN sauces;"
         "ALTER TABLE stock_lot DROP COLUMN name;"
         "ALTER TABLE stock_lot DROP COLUMN opened_on; PRAGMA user_version = 9;"

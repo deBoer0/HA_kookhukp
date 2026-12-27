@@ -1757,5 +1757,120 @@
     ]
    }
   ]
+ },
+ {
+  "name": "leftovers are eaten by the serving, those in the freezer last",
+  "now": "2026-12-24T12:00",
+  "products": [],
+  "lots": [
+   {
+    "id": "v",
+    "product_id": null,
+    "name": "tomatensoep",
+    "size": null,
+    "amount": 3,
+    "opened": false,
+    "place": "freezer",
+    "best_before": "2027-03-01",
+    "added_at": 0
+   },
+   {
+    "id": "k",
+    "product_id": null,
+    "name": "Tomatensoep",
+    "size": null,
+    "amount": 1,
+    "opened": false,
+    "place": "fridge",
+    "best_before": "2026-12-26",
+    "added_at": 0
+   },
+   {
+    "id": "n",
+    "product_id": null,
+    "name": "Nasi",
+    "size": null,
+    "amount": 1,
+    "opened": false,
+    "place": "fridge",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-25",
+    "slot": "dinner",
+    "recipe_id": null,
+    "name": "Tomatensoep",
+    "servings": 2,
+    "leftover": true,
+    "cooked": false
+   },
+   {
+    "id": "2",
+    "date": "2026-12-26",
+    "slot": "dinner",
+    "recipe_id": null,
+    "name": "Tomatensoep",
+    "servings": 3,
+    "leftover": true,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 2,
+     "missing": 0,
+     "takes": [
+      [
+       "k",
+       1
+      ],
+      [
+       "v",
+       1
+      ]
+     ]
+    }
+   ],
+   "2": [
+    {
+     "needed": 3,
+     "missing": 1,
+     "takes": [
+      [
+       "v",
+       2
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-24T18:00",
+    "parts": [
+     [
+      "v",
+      1
+     ]
+    ]
+   },
+   {
+    "meal": "2",
+    "latest": "2026-12-25T18:00",
+    "parts": [
+     [
+      "v",
+      2
+     ]
+    ]
+   }
+  ]
  }
 ]

@@ -2,14 +2,14 @@
 
 import asyncio
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .allocation import find_thaws
+from .allocation import LEFTOVER_DAYS, find_thaws
 from .const import SIGNAL_CHANGED
 from .database import Database
 from .settings import Settings
@@ -63,6 +63,12 @@ class Store:
         }
 
     @callback
+    def async_set_settings(self, settings: Settings) -> None:
+        """Use other settings, and tell the phones."""
+        self._settings = settings
+        self.async_send_settings()
+
+    @callback
     def async_send_settings(self) -> None:
         """Tell the phones that stayed connected about new settings."""
         self._async_notify({"settings": [self._settings.as_row()]})
@@ -94,6 +100,11 @@ class Store:
                             "new_id": uuid4().hex,
                             "amount": part["amount"],
                             "place": "fridge",
+                            "best_before": (
+                                now.date() + timedelta(days=LEFTOVER_DAYS)
+                            ).isoformat()
+                            if part["product"].get("leftover")
+                            else None,
                         }
                         for part in thaw["parts"]
                     ]

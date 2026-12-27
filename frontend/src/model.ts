@@ -45,7 +45,34 @@ export interface Product {
   last_place: Place | null;
   removed: boolean;
   rev: number;
+  /** Only for what leftoverProduct makes: this is counted in servings. */
+  leftover?: boolean;
 }
+
+/** Leftovers as if they were a product, to divide them over the meals. */
+export const leftoverProduct = (name: string): Product => ({
+  id: `leftover:${name}`,
+  name,
+  leftover: true,
+  unit: "stuks",
+  units: [],
+  last_size: null,
+  aliases: [],
+  substitutes: [],
+  teaspoon: null,
+  always_there: false,
+  counted: true,
+  reorder: "never",
+  minimum: null,
+  thaw_hours: 24,
+  opened_days: null,
+  last_place: null,
+  removed: false,
+  rev: 0,
+});
+
+export const productOf = (lot: Lot, products: ReadonlyMap<string, Product>) =>
+  products.get(lot.product_id ?? "") ?? leftoverProduct(lot.name ?? "");
 
 export type Place = "pantry" | "fridge" | "freezer";
 
@@ -81,6 +108,8 @@ export interface Settings {
   /** Dessert has none: it comes with dinner. */
   meal_times: Record<Exclude<Slot, "dessert">, string>;
   remind_at: string;
+  /** For how many people a meal is planned. Missing before version 0.15.0. */
+  servings?: number | null;
   removed: boolean;
   rev: number;
 }
@@ -140,6 +169,11 @@ export interface Meal {
    * from before version 0.14.0.
    */
   sauces?: string[];
+  /**
+   * Whether its name is that of leftovers, or of something ready to eat, in the stock.
+   * Missing in what a phone kept from before version 0.15.0.
+   */
+  leftover?: boolean;
   /** Whether its products went to the shopping list. */
   listed: boolean;
   cooked: boolean;
@@ -206,6 +240,7 @@ export type CookbookRequest =
       base_rev: number;
       weekly: Omit<Weekly, "id" | "listed_on" | "removed" | "rev">;
     }
+  | { type: "kookhulp/settings/save"; servings: number }
   | { type: "kookhulp/planning/set_listed"; date: string; meals: string[]; weekly: string[] }
   | {
       type: `kookhulp/${"recipe" | "product" | "meal" | "weekly"}/set_removed`;

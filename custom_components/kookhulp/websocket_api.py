@@ -12,6 +12,7 @@ from .const import DOMAIN, SIGNAL_CHANGED
 from .cookbook import SAVE_PRODUCT, SAVE_RECIPE
 from .database import Database
 from .planning import SAVE_MEAL, SAVE_WEEKLY, SET_LISTED
+from .settings import CONF_SERVINGS, Settings
 from .store import Store
 from .validation import SET_REMOVED, Changes, RefusedError
 
@@ -56,6 +57,7 @@ def async_register(hass: HomeAssistant) -> None:
     """Register the commands."""
     websocket_api.async_register_command(hass, ws_shopping_subscribe)
     websocket_api.async_register_command(hass, ws_shopping_apply)
+    websocket_api.async_register_command(hass, ws_settings_save)
     for command, schema, change in _CHANGES:
         _register_change(hass, command, schema, change)
 
@@ -144,6 +146,29 @@ async def ws_shopping_apply(
         connection.send_result(msg["id"], {**changes, "rejected": rejected})
 
     await store.async_apply_shopping(msg["ops"], connection.user.id, send_result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "kookhulp/settings/save",
+        vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
+    }
+)
+@callback
+def ws_settings_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Change what the people in this house can set in the app itself."""
+    if (store := _get_store(hass, connection, msg["id"])) is None:
+        return
+    entry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    options = {**entry.options, CONF_SERVINGS: msg["servings"]}
+    hass.config_entries.async_update_entry(entry, options=options)
+    settings = Settings.from_options(options)
+    store.async_set_settings(settings)
+    connection.send_result(msg["id"], _all_kinds({"settings": [settings.as_row()]}))
 
 
 def _register_change(

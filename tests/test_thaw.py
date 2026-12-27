@@ -184,9 +184,11 @@ async def test_options(
         "dinner": "18:30:00",
         "lunch": "12:30:00",
         "breakfast": "08:00:00",
+        "servings": 4.0,
     }
     await hass.config_entries.options.async_configure(flow["flow_id"], options)
     await hass.async_block_till_done()
+    assert repr(entry.options["servings"]) == "4"
     await at(hass, freezer, meal_day.replace(hour=19, minute=29))
     assert phones == [[], []]
     await at(hass, freezer, meal_day.replace(hour=19, minute=30))
@@ -207,3 +209,49 @@ async def test_a_phone_that_fails(
     )  # Anything can go wrong there.
     await at(hass, freezer, meal_day.replace(hour=20))
     assert len(phones[1]) == 1
+
+
+async def test_leftovers(
+    hass: HomeAssistant,
+    phones: list[list[ServiceCall]],
+    meal_day: datetime,
+    entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Soup from the freezer comes out by the serving, and gets a new date."""
+    database = entry.runtime_data._database
+    lot = {"product_id": None, "name": "Soep", "size": None, "amount": 3}
+    op = {"op_id": "9", "type": "stock_add", "id": "s", **lot, "place": "freezer"}
+    meal = {
+        "date": (meal_day + timedelta(days=1)).date().isoformat(),
+        "slot": "dinner",
+        "recipe_id": None,
+        "name": "Soep",
+        "servings": 2,
+        "leftover": True,
+    }
+
+    def fill() -> None:
+        database.apply_shopping_ops([op], None)
+        database.planning.save_meal(
+            {"key": "m", "base_rev": rev, "meal": meal, "new_products": []}, None
+        )
+
+    [row] = database.planning.read()["meals"]
+    rev = row["rev"]
+    await hass.async_add_executor_job(fill)
+    await at(hass, freezer, meal_day.replace(hour=17))
+    await at(hass, freezer, meal_day.replace(hour=20))
+    call = phones[0][-1]
+    assert call.data["message"].startswith("Soep (2 porties) voor Soep, morgen")
+    hass.bus.async_fire(
+        "mobile_app_notification_action",
+        {"action": call.data["data"]["actions"][0]["action"]},
+    )
+    await hass.async_block_till_done()
+    until = (meal_day + timedelta(days=2)).date().isoformat()
+    assert [
+        (lot["place"], lot["amount"], lot["best_before"])
+        for lot in database.stock.read()
+        if lot["name"]
+    ] == [("freezer", 1, None), ("fridge", 2, until)]

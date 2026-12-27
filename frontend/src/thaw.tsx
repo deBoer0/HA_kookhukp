@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { DEFAULT_THAW_HOURS, type Thaw } from "./allocation";
 import { formatStock } from "./amounts";
-import { shortDay, toDay, today } from "./dates";
+import { addDays, shortDay, toDay, today } from "./dates";
 import { Field } from "./fields";
 import { newId, type Product, type ProductFields } from "./model";
 import { requestProblem } from "./Recipes";
@@ -110,7 +110,9 @@ export function thawDeadline({ latest }: Thaw): string {
 export function ThawLine({ thaw }: { thaw: Thaw }) {
   const { sync, showToast } = useShell();
   const [confirming, setConfirming] = useState(false);
-  const [bestBefore, setBestBefore] = useState("");
+  const [bestBefore, setBestBefore] = useState(() =>
+    thaw.parts.some(({ product }) => product.leftover) ? addDays(today(), 2) : "",
+  );
 
   const confirm = () => {
     for (const { lot, amount } of thaw.parts) {
