@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext } from "react";
-import type { Slot } from "./model";
+import type { Kind, Slot } from "./model";
 import type { State, Sync } from "./sync";
 
 export type View =
@@ -7,7 +7,7 @@ export type View =
   /** The week that starts on this monday, or the current one. */
   | { page: "planning"; week?: string }
   /** Only those for this meal. */
-  | { page: "recipes"; kind?: Slot }
+  | { page: "recipes"; kind?: Kind }
   | { page: "recipe"; id: string; servings?: number }
   /** For cook this is the meal. */
   | { page: "stock-product" | "leftover" | "cook"; id: string }
@@ -15,7 +15,7 @@ export type View =
   | ({ page: "edit-meal"; id?: string } & MealStart)
   | { page: "edit-product"; id?: string }
   /** Copy is the recipe to make a variant of, for the meal form if new_id is given. */
-  | { page: "edit-recipe"; id?: string; copy?: string; new_id?: string; kind?: Slot };
+  | { page: "edit-recipe"; id?: string; copy?: string; new_id?: string; kind?: Kind };
 
 export interface MealStart {
   date?: string;

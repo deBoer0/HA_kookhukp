@@ -16,12 +16,13 @@ from uuid import uuid4
 import voluptuous as vol
 
 from . import cookbook, planning, stock
+from .sauces import is_sauce
 from .spoons import teaspoon_of
 from .validation import ID, IDS, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -127,8 +128,9 @@ class Database:
         conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         try:
             conn.row_factory = sqlite3.Row
-            # For one of the updates of the schema.
+            # For updates of the schema.
             conn.create_function("teaspoon_of", 1, teaspoon_of, deterministic=True)
+            conn.create_function("is_sauce", 1, is_sauce, deterministic=True)
             # No write-ahead log: all data is then in this one file, which is
             # what ends up in a backup.
             conn.execute("PRAGMA journal_mode = DELETE")
@@ -176,6 +178,7 @@ class Database:
             planning.INGREDIENTS_SCHEMA,
             cookbook.KINDS_SCHEMA,
             stock.LEFTOVERS_SCHEMA,
+            cookbook.SAUCES_SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(

@@ -319,6 +319,7 @@ def test_kinds(cookbook: Cookbook) -> None:
         cookbook.save_recipe(older, None)["recipes"][0]["kinds"]
         == values["kinds"][1::-1]
     )
+    assert check(recipe("saus", kinds=["sauce"]))["recipe"]["kinds"] == ["sauce"]
     for kinds in ([], ["snack"]):
         with pytest.raises(vol.Invalid):
             check(recipe("taart", kinds=kinds))

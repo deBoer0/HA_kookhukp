@@ -147,6 +147,15 @@ KINDS_SCHEMA = """
 ALTER TABLE recipe ADD COLUMN kinds TEXT NOT NULL DEFAULT '["dinner"]';
 """
 
+# A sauce is not a meal by itself. Until now it could only be for dinner. Whoever
+# chose something else did so on purpose.
+SAUCES_SCHEMA = """
+UPDATE recipe SET kinds = '["sauce"]' WHERE kinds = '["dinner"]' AND is_sauce(name);
+"""
+
+# What a recipe is for: a meal, or a sauce to go with one.
+KINDS = [*SLOTS, "sauce"]
+
 UNIT_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=30))
 
 _PRODUCT_FIELDS = {
@@ -227,9 +236,9 @@ SAVE_RECIPE = {
         vol.Optional("variant_of"): vol.Any(None, ID),
         # An older app does not send this either.
         vol.Optional("kinds"): vol.All(
-            [vol.In(SLOTS)],
+            [vol.In(KINDS)],
             vol.Length(min=1),
-            lambda kinds: [slot for slot in SLOTS if slot in kinds],
+            lambda kinds: [kind for kind in KINDS if kind in kinds],
         ),
         vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
         vol.Required("minutes"): vol.Any(None, vol.All(int, vol.Range(1, 10000))),

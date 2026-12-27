@@ -101,6 +101,7 @@ test("only recipes for this meal are suggested", () => {
     recipe("ontbijt", [line("ui")], { kinds: ["breakfast"] }),
     recipe("beide", [line("ui")], { kinds: ["lunch", "dinner"] }),
     recipe("van vroeger", [line("ui")]),
+    recipe("kaassaus", [line("ui")], { kinds: ["sauce"] }),
   ];
   expect(names({ recipes, stock: [lot("ui")] })).toEqual(["beide", "van vroeger"]);
 });

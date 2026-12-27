@@ -101,8 +101,8 @@ export interface Recipe {
   name: string;
   /** The main recipe. Missing in what a phone kept from before version 0.7.0. */
   variant_of?: string | null;
-  /** For which meals it is. Missing in what a phone kept from before version 0.11.0. */
-  kinds?: Slot[];
+  /** What it is for. Missing in what a phone kept from before version 0.11.0. */
+  kinds?: Kind[];
   servings: number;
   minutes: number | null;
   method: string;
@@ -115,6 +115,9 @@ export interface Recipe {
 }
 
 export type Slot = "breakfast" | "lunch" | "dinner" | "dessert";
+
+/** What a recipe is for: a meal, or a sauce to go with one. */
+export type Kind = Slot | "sauce";
 
 export interface Meal {
   id: string;
@@ -349,8 +352,23 @@ export const SLOT_NAMES: Record<Slot, string> = {
   dessert: "Dessert",
 };
 
+export const KINDS: Kind[] = [...SLOTS, "sauce"];
+
+export const KIND_NAMES: Record<Kind, string> = { ...SLOT_NAMES, sauce: "Saus" };
+
 /** Until version 0.11.0 all recipes were for dinner. */
-export const kindsOf = (recipe: Recipe): Slot[] => recipe.kinds ?? ["dinner"];
+export const kindsOf = (recipe: Recipe): Kind[] => recipe.kinds ?? ["dinner"];
+
+/** After a tap on one of the kinds. A sauce is not a meal, so it does not go with the others. */
+export function toggleKind(kinds: Kind[], kind: Kind): Kind[] {
+  if (kinds.includes(kind)) {
+    return kinds.filter((other) => other !== kind);
+  }
+  // In the order of the day, like the server does.
+  return KINDS.filter(
+    (other) => other === kind || (kinds.includes(other) && kind !== "sauce" && other !== "sauce"),
+  );
+}
 
 export const byMoment = (a: Meal, b: Meal) =>
   a.date.localeCompare(b.date) ||

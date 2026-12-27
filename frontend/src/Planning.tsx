@@ -384,7 +384,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
   const [day, setDay] = useState(start.date ?? meal?.date ?? today());
   const [slot, setSlot] = useState<Slot>(() => {
     const given = cookbook.recipes.find((row) => row.id === start.recipe);
-    const kinds = given ? kindsOf(given) : [];
+    const kinds = SLOTS.filter((row) => given && kindsOf(given).includes(row));
     return (
       start.slot ?? meal?.slot ?? (kinds.includes("dinner") ? "dinner" : (kinds[0] ?? "dinner"))
     );
@@ -589,32 +589,34 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
             Zonder verbinding kun je de planning bekijken, maar niet wijzigen.
           </p>
         )}
-        <div className="fields">
-          <Field label="Dag">
-            {(field) => (
-              <input
-                id={field}
-                type="date"
-                value={day}
-                onChange={(event) => setDay(event.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="Maaltijd">
-            {(field) => (
-              <select
-                id={field}
-                value={slot}
-                onChange={(event) => setSlot(event.target.value as Slot)}
+        <Field label="Dag">
+          {(field) => (
+            <input
+              id={field}
+              type="date"
+              value={day}
+              onChange={(event) => setDay(event.target.value)}
+            />
+          )}
+        </Field>
+        <div className="field">
+          <strong>Maaltijd</strong>
+          <div className="chips" role="group" aria-label="Maaltijd">
+            {SLOTS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="chip"
+                aria-pressed={value === slot}
+                onClick={() => {
+                  setSlot(value);
+                  setAllShown(false);
+                }}
               >
-                {SLOTS.map((value) => (
-                  <option key={value} value={value}>
-                    {SLOT_NAMES[value]}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
+                {SLOT_NAMES[value]}
+              </button>
+            ))}
+          </div>
         </div>
 
         {dish ? (
@@ -698,7 +700,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
             </Field>
             {!typed && suggestions.length > 0 && (
               <>
-                <h2 className="spaced">Goed te maken met wat er in huis is</h2>
+                <h2 className="spaced">{SLOT_NAMES[slot]} met wat er in huis is</h2>
                 <ul className="choices" aria-label="Suggesties">
                   {suggestions.slice(0, allShown ? undefined : SUGGESTIONS).map((suggestion) => (
                     <li key={suggestion.recipe.id}>
