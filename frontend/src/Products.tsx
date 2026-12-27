@@ -132,6 +132,7 @@ interface Form {
   reorder: Product["reorder"];
   minimum: string;
   thaw: string;
+  openedDays: string;
 }
 
 function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string {
@@ -164,6 +165,13 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
   const thaw = form.thaw.trim() ? Number(form.thaw.replace(",", ".")) : null;
   if (thaw !== null && !(thaw >= 0 && thaw <= 240)) {
     return "Vul de ontdooitijd in als een aantal uren, zoals 24.";
+  }
+  const openedDays = form.openedDays.trim() ? Number(form.openedDays) : null;
+  if (
+    openedDays !== null &&
+    !(Number.isInteger(openedDays) && openedDays >= 0 && openedDays <= 365)
+  ) {
+    return "Vul bij “Dagen goed na openen” een heel aantal dagen in, zoals 3.";
   }
   const teaspoon = form.teaspoon.trim() ? Number(form.teaspoon.replace(",", ".")) : null;
   if (form.unit === "g" && teaspoon !== null && !(teaspoon >= 0.1 && teaspoon <= 50)) {
@@ -200,6 +208,7 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
           : "empty",
       minimum,
       thaw_hours: thaw,
+      opened_days: openedDays,
     },
     new_products: newProducts,
   };
@@ -226,6 +235,7 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
     counted: product?.counted ?? true,
     reorder: product?.reorder ?? "never",
     minimum: product?.minimum ? formatSize(product.minimum, product.unit) : "",
+    openedDays: product?.opened_days == null ? "" : String(product.opened_days),
     thaw: product?.thaw_hours == null ? "" : formatExact(product.thaw_hours),
   }));
   const [busy, setBusy] = useState(false);
@@ -500,6 +510,22 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
                 )}
               </Field>
             )}
+            <Field
+              label="Dagen goed na openen"
+              hint="Bij Voorraad zie je dan wanneer het op moet. Vul 0 in als dat niet uitmaakt."
+            >
+              {(id) => (
+                <input
+                  id={id}
+                  inputMode="numeric"
+                  placeholder="Bijvoorbeeld 3"
+                  value={form.openedDays}
+                  maxLength={3}
+                  autoComplete="off"
+                  onChange={(event) => change({ openedDays: event.target.value })}
+                />
+              )}
+            </Field>
             <Field
               label="Uren ontdooien in de koelkast"
               hint="Alleen voor wat je invriest. Vul 0 in als het bevroren de pan in mag."

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { allocateInOrder, candidates, type Line } from "./allocation";
 import { formatStock, parseSize } from "./amounts";
-import { byId, type CookbookRows, type Lot, type Meal, type Take } from "./model";
+import { byId, type CookbookRows, type Lot, type Meal, newId, type Take } from "./model";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
+import { LeftoverFields, newLeftover, toLeftoverOp } from "./Leftovers";
 import { formatRounded, formatTotal, totalOf } from "./lots";
 
 export function Cook({ id }: { id: string }) {
@@ -34,7 +35,9 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
   const [texts, setTexts] = useState<Record<number, string>>({});
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [problem, setProblem] = useState<string | null>(null);
+  const [leftover, setLeftover] = useState(() => newLeftover(0));
 
+  const name = cookbook.recipes.find((recipe) => recipe.id === meal.recipe_id)?.name ?? meal.name;
   const products = byId(cookbook.products);
   const lines =
     allocateInOrder([meal], cookbook.recipes, cookbook.products, cookbook.stock).get(meal.id) ?? [];
@@ -55,11 +58,11 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
     }
   }
 
-  const nameOf = (lot: Lot) => products.get(lot.product_id)?.name ?? "";
+  const nameOf = (lot: Lot) => products.get(lot.product_id!)?.name ?? "";
   const proposed = ({ line, lots }: Row) => {
     const taken = line.takes.reduce((sum, take) => sum + (take.amount ?? 0), 0);
     return taken > 0
-      ? formatStock(Math.round(taken * 10) / 10, products.get(lots[0]!.product_id)!)
+      ? formatStock(Math.round(taken * 10) / 10, products.get(lots[0]!.product_id!)!)
       : "";
   };
 
@@ -93,10 +96,19 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
     }
     const used = [...takes.values()];
     sync.change({ type: "cook", id: meal.id, cooked: true, takes: used });
+    const leftoverId = newId();
+    if (leftover.servings > 0) {
+      sync.change(toLeftoverOp(leftoverId, name, leftover));
+    }
     back();
     showToast({
       text: used.length ? "De voorraad is bijgewerkt. Eet smakelijk!" : "Eet smakelijk!",
-      undo: () => sync.change({ type: "cook", id: meal.id, cooked: false, takes: used }),
+      undo: () => {
+        sync.change({ type: "cook", id: meal.id, cooked: false, takes: used });
+        if (leftover.servings > 0) {
+          sync.change({ type: "stock_remove", ids: [leftoverId] });
+        }
+      },
     });
   };
 
@@ -113,9 +125,7 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
             {problem}
           </p>
         )}
-        <h2>
-          {cookbook.recipes.find((recipe) => recipe.id === meal.recipe_id)?.name ?? meal.name}
-        </h2>
+        <h2>{name}</h2>
         {meal.cooked && <p className="hint">Dit is al afgeboekt.</p>}
         {rows.length > 0 && (
           <>
@@ -174,6 +184,12 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+        {!meal.cooked && (
+          <section className="lot">
+            <h2>Blijft er iets over?</h2>
+            <LeftoverFields value={leftover} onChange={setLeftover} />
           </section>
         )}
         {absent.length > 0 && (

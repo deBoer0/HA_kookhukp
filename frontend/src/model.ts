@@ -39,6 +39,8 @@ export interface Product {
   minimum: number | null;
   /** In the refrigerator. 0 is for what can be cooked frozen. */
   thaw_hours: number | null;
+  /** How long it stays good once it is open. 0 is for when that does not matter. */
+  opened_days: number | null;
   /** Where it was put away the last time. */
   last_place: Place | null;
   removed: boolean;
@@ -54,12 +56,17 @@ export type Place = "pantry" | "fridge" | "freezer";
  */
 export interface Lot {
   id: string;
-  product_id: string;
+  /** Null for leftovers and what is ready to eat: that has a name, and servings. */
+  product_id: string | null;
+  /** Missing, like opened_on, in what a phone kept from before version 0.13.0. */
+  name?: string | null;
   size: number | null;
   /** In the unit of the product. Null: there is some, but we do not know how much. */
   amount: number | null;
   /** Whether one of the packs is open. */
   opened: boolean;
+  /** Since when, if that is known. */
+  opened_on?: string | null;
   place: Place;
   best_before: string | null;
   thawed_on: string | null;
@@ -151,7 +158,8 @@ export interface CookbookRows {
 
 export type NewProduct = Pick<Product, "id" | "name" | "unit">;
 
-type StockFields = "teaspoon" | "always_there" | "counted" | "reorder" | "minimum" | "thaw_hours";
+type StockFields =
+  "teaspoon" | "always_there" | "counted" | "reorder" | "minimum" | "thaw_hours" | "opened_days";
 
 /** What the server does not get about its stock stays as it is. */
 export type ProductFields = Pick<Product, "name" | "unit" | "units" | "aliases" | "substitutes"> &
@@ -221,10 +229,16 @@ export type StockChange =
       best_before?: string | null;
       /** The item of the shopping list that is put away. */
       item_id?: string;
-    } & Pick<Lot, "product_id" | "size" | "amount" | "place">)
+    } & Pick<Lot, "product_id" | "name" | "size" | "amount" | "place">)
   /** The amount is what is added or, below zero, what is taken. */
   | { type: "stock_change"; id: string; amount: number; opened?: boolean }
-  | { type: "stock_edit"; id: string; place?: Place; best_before?: string | null }
+  | {
+      type: "stock_edit";
+      id: string;
+      place?: Place;
+      best_before?: string | null;
+      opened_on?: string | null;
+    }
   /** Without an amount the lot itself moves, otherwise a part of it gets new_id. */
   | {
       type: "stock_move";

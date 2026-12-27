@@ -102,7 +102,7 @@ export function findDoubts(allocated: ReadonlyMap<string, Line[]>, stock: Lot[])
       short.add(line.product.id);
     }
     for (const { lot, amount } of line.takes) {
-      taken.set(lot.product_id, (taken.get(lot.product_id) ?? 0) + (amount ?? 0));
+      taken.set(lot.product_id!, (taken.get(lot.product_id!) ?? 0) + (amount ?? 0));
     }
   }
   return [...products.values()].flatMap((product) => {

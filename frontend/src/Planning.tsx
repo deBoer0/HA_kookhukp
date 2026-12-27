@@ -144,7 +144,7 @@ function mergeLines(lines: Line[]): Line[] {
 /** What to know about the stock for one meal. */
 function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urgent: boolean }[] {
   // Without any stock this would only repeat the recipes.
-  if (cookbook.stock.length === 0) {
+  if (!cookbook.stock.some((lot) => lot.product_id)) {
     return [];
   }
   const absent: string[] = [];
@@ -448,7 +448,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
   const hasDish = dish !== null;
   const suggestions = useMemo(
     () =>
-      hasDish || !cookbook.stock.length
+      hasDish || !cookbook.stock.some((lot) => lot.product_id)
         ? []
         : suggest(
             cookbook,
@@ -869,7 +869,7 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
             .flatMap((line) =>
               line.product.id === need.product.id
                 ? line.takes.flatMap(({ lot }) =>
-                    lot.product_id === need.product.id ? [] : products.get(lot.product_id)!.name,
+                    lot.product_id === need.product.id ? [] : products.get(lot.product_id!)!.name,
                   )
                 : [],
             ),

@@ -76,10 +76,10 @@ export function candidates(
     ...product.substitutes.filter((id) => products.get(id)?.unit === product.unit),
   ];
   return lots
-    .filter((lot) => order.includes(lot.product_id))
+    .filter((lot) => lot.product_id !== null && order.includes(lot.product_id))
     .sort(
       (a, b) =>
-        order.indexOf(a.product_id) - order.indexOf(b.product_id) ||
+        order.indexOf(a.product_id!) - order.indexOf(b.product_id!) ||
         compare(a.place === "freezer", b.place === "freezer") ||
         compare(!a.opened, !b.opened) ||
         compare(a.best_before ?? "9999", b.best_before ?? "9999") ||
@@ -173,7 +173,7 @@ export function findThaws(cookbook: CookbookRows, now = new Date()): Thaw[] {
     let longest = 0;
     for (const { optional, takes } of allocated.get(meal.id)!) {
       for (const { lot, amount } of takes) {
-        const product = products.get(lot.product_id)!;
+        const product = products.get(lot.product_id!)!;
         const hours = product.thaw_hours ?? DEFAULT_THAW_HOURS;
         if (lot.place === "freezer" && !optional && hours > 0) {
           longest = Math.max(longest, hours);

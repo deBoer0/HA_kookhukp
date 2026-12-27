@@ -3,7 +3,7 @@ import { DEFAULT_THAW_HOURS, type Thaw } from "./allocation";
 import { formatStock } from "./amounts";
 import { shortDay, toDay, today } from "./dates";
 import { Field } from "./fields";
-import { newId, type Product } from "./model";
+import { newId, type Product, type ProductFields } from "./model";
 import { requestProblem } from "./Recipes";
 import { useShell } from "./shell";
 
@@ -16,19 +16,57 @@ const HOURS: [string, number][] = [
   ["72 uur", 72],
 ];
 
+const DAYS: [string, number][] = [
+  ["2 dagen", 2],
+  ["3 dagen", 3],
+  ["5 dagen", 5],
+  ["1 week", 7],
+  ["2 weken", 14],
+  ["Maakt niet uit", 0],
+];
+
+/** Ask once per product how long it stays good once it is open. */
+export const OpenedDays = ({ product }: { product: Product }) => (
+  <AskOnce
+    product={product}
+    question={`Hoe lang blijft ${product.name} goed na openen?`}
+    hint="Kijk op de verpakking. De app rekent dit vanaf de dag van openen."
+    choices={DAYS}
+    toFields={(opened_days) => ({ opened_days })}
+  />
+);
+
 /** Ask once per product how long it takes. */
-export function ThawTime({ product }: { product: Product }) {
+export const ThawTime = ({ product }: { product: Product }) => (
+  <AskOnce
+    product={product}
+    question={`Hoe lang moet ${product.name} ontdooien in de koelkast?`}
+    hint={`Reken voor een groot stuk vlees, zoals een rollade, op 24 uur per 1 à 1,5 kilo. Tot je dit kiest, rekent de app met ${DEFAULT_THAW_HOURS} uur.`}
+    choices={HOURS}
+    toFields={(thaw_hours) => ({ thaw_hours })}
+  />
+);
+
+interface AskOnceProps {
+  product: Product;
+  question: string;
+  hint: string;
+  choices: [string, number][];
+  toFields: (choice: number) => Partial<ProductFields>;
+}
+
+function AskOnce({ product, question, hint, choices, toFields }: AskOnceProps) {
   const { sync } = useShell();
   const [problem, setProblem] = useState<string | null>(null);
 
-  const save = async (thaw_hours: number) => {
+  const save = async (choice: number) => {
     const { name, unit, units, aliases, substitutes } = product;
     try {
       await sync.request({
         type: "kookhulp/product/save",
         key: product.id,
         base_rev: product.rev,
-        product: { name, unit, units, aliases, substitutes, thaw_hours },
+        product: { name, unit, units, aliases, substitutes, ...toFields(choice) },
         new_products: [],
       });
     } catch (err) {
@@ -38,22 +76,15 @@ export function ThawTime({ product }: { product: Product }) {
 
   return (
     <div className="notice">
-      <strong>Hoe lang moet {product.name} ontdooien in de koelkast?</strong>
+      <strong>{question}</strong>
       <div className="chips">
-        {HOURS.map(([label, hours]) => (
-          <button key={hours} type="button" className="chip" onClick={() => void save(hours)}>
+        {choices.map(([label, choice]) => (
+          <button key={choice} type="button" className="chip" onClick={() => void save(choice)}>
             {label}
           </button>
         ))}
       </div>
-      {problem ? (
-        <p className="hint urgent">{problem}</p>
-      ) : (
-        <p className="hint">
-          Reken voor een groot stuk vlees, zoals een rollade, op 24 uur per 1 à 1,5 kilo. Tot je dit
-          kiest, rekent de app met {DEFAULT_THAW_HOURS} uur.
-        </p>
-      )}
+      {problem ? <p className="hint urgent">{problem}</p> : <p className="hint">{hint}</p>}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 """Tests for what is in the house."""
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -202,3 +202,90 @@ def test_goes_on_the_list_by_the_bulb(database: Database) -> None:
     change(database, -1)
     [item] = database.shopping_items()
     assert (item["quantity"], item["count"], item["size"]) == ("1 bol", 1, 8)
+
+
+def test_leftovers(database: Database) -> None:
+    """They have a name instead of a product, and do not end up on the list."""
+    soup = {"product_id": None, "name": "Tomatensoep", "size": None, "amount": 3}
+    [lot] = do(database, "stock_add", id="s", place="fridge", **soup)["stock"]
+    assert (lot["name"], lot["amount"], lot["opened"]) == ("Tomatensoep", 3, False)
+    [lot] = do(database, "stock_change", id="s", amount=-1)["stock"]
+    assert (lot["amount"], lot["opened"]) == (2, False)
+    move = {"amount": 1, "place": "freezer", "best_before": None}
+    left, frozen = do(database, "stock_move", id="s", new_id="t", **move)["stock"]
+    assert (left["amount"], frozen["amount"], frozen["name"]) == (1, 1, "Tomatensoep")
+    do(database, "stock_change", id="s", amount=-1)
+    assert [row["id"] for row in database.stock.read()] == ["t"]
+    assert database.shopping_items() == []
+    # Neither a product nor a name.
+    assert (
+        do(database, "stock_add", id="x", place="fridge", **{**soup, "name": None})[
+            "stock"
+        ]
+        == []
+    )
+
+
+def test_since_when_a_pack_is_open(database: Database) -> None:
+    """The day belongs to the pack that is open now."""
+
+    def opened_on() -> str | None:
+        [lot] = database.stock.lots(["a"])
+        day: str | None = lot["opened_on"]
+        return day
+
+    old = (date.today() - timedelta(days=5)).isoformat()
+    add(database)
+    assert opened_on() is None
+    change(database, -100)
+    assert opened_on() == TODAY
+    do(database, "stock_edit", id="a", opened_on=old)
+    change(database, -100)
+    assert opened_on() == old
+    # This finishes that pack and opens the next one.
+    change(database, -200)
+    assert opened_on() == TODAY
+    do(database, "stock_edit", id="a", opened_on=old)
+    [lot] = do(database, "stock_change", id="a", amount=-300)["stock"]
+    assert lot["removed"]
+    change(database, 300, opened=True)
+    assert opened_on() == old
+    change(database, 50, opened=False)
+    assert opened_on() is None
+
+
+def test_open_pack_goes_to_the_refrigerator(database: Database) -> None:
+    """The closed ones stay in the cupboard, also if the open one is still full."""
+    for key, amount in (("a", 600), ("b", 700)):
+        add(database, key, amount=amount, opened=True)
+        move = {"amount": amount - 350, "place": "fridge", "best_before": None}
+        stays, moved = do(database, "stock_move", id=key, new_id=f"{key}2", **move)[
+            "stock"
+        ]
+        assert (stays["amount"], stays["opened"], stays["opened_on"]) == (
+            350,
+            False,
+            None,
+        )
+        assert (moved["amount"], moved["opened"], moved["opened_on"]) == (
+            amount - 350,
+            True,
+            TODAY,
+        )
+
+
+def test_update_keeps_the_stock(database: Database) -> None:
+    """The table is made again for leftovers, and nothing gets lost."""
+    add(database)
+    change(database, -100)
+    database.conn.executescript(
+        "ALTER TABLE product DROP COLUMN opened_days;"
+        "ALTER TABLE stock_lot DROP COLUMN name;"
+        "ALTER TABLE stock_lot DROP COLUMN opened_on; PRAGMA user_version = 9;"
+    )
+    database.close()
+    database.open()
+    [lot] = database.stock.read()
+    assert (lot["amount"], lot["opened"], lot["opened_on"]) == (600, True, None)
+    assert change(database, -100) == (500, True)
+    assert database.conn.execute("PRAGMA foreign_key_check").fetchall() == []

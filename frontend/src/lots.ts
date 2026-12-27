@@ -8,7 +8,7 @@ import {
   parseSize,
   type Purchase,
 } from "./amounts";
-import { today } from "./dates";
+import { addDays, today } from "./dates";
 import type { Lot, Meal, Op, Place, Product, StockChange } from "./model";
 import { usualSize } from "./needs";
 
@@ -44,15 +44,32 @@ function isOpen({ size, amount, opened }: Lot, left: number, delta: number): boo
   return isPartial(left, size) || (opened && !isPartial(delta, size));
 }
 
-function change(lot: Lot, delta: number, opened?: boolean): Lot {
+/** Since when a pack is open after a change. */
+function openedOn(lot: Lot, left: number, opened: boolean): string | null {
+  const day = lot.opened_on ?? null;
+  // What is used up keeps its day, for when someone undoes that.
+  if (left === 0 || (lot.amount === 0 && opened && day)) {
+    return day;
+  }
+  if (!opened) {
+    return null;
+  }
+  const after = packs({ ...lot, amount: left, opened });
+  const isSamePack = lot.opened && (!after || after.closed >= packs(lot)!.closed);
+  return isSamePack ? day : today();
+}
+
+function change(lot: Lot, delta: number, wanted?: boolean): Lot {
   if (lot.amount === null) {
     return lot;
   }
   const left = Math.max(0, Math.round((lot.amount + delta) * 1000) / 1000);
+  const opened = (wanted ?? isOpen(lot, left, delta)) || isPartial(left, lot.size);
   return {
     ...lot,
     amount: left,
-    opened: (opened ?? isOpen(lot, left, delta)) || isPartial(left, lot.size),
+    opened,
+    opened_on: openedOn(lot, left, opened),
     removed: left === 0,
   };
 }
@@ -61,8 +78,11 @@ function move(lot: Lot, place: Place): Lot {
   if (lot.place === place) {
     return lot;
   }
-  const thawed_on = lot.place === "freezer" ? today() : place === "freezer" ? null : lot.thawed_on;
-  return { ...lot, place, thawed_on };
+  if (lot.place === "freezer") {
+    // In the freezer the days did not count.
+    return { ...lot, place, thawed_on: today(), ...(lot.opened && { opened_on: today() }) };
+  }
+  return { ...lot, place, thawed_on: place === "freezer" ? null : lot.thawed_on };
 }
 
 /** Show changes that the server has not confirmed yet. */
@@ -83,14 +103,17 @@ export function applyStockOps(
     switch (op.type) {
       case "stock_add":
         if (!lots.has(op.id)) {
-          const { id, product_id, size, amount, place } = op;
+          const { id, product_id, name = null, size, amount, place } = op;
+          const opened = op.opened || isPartial(amount, size);
           lots.set(id, {
             id,
             product_id,
+            name,
             size,
             amount,
             place,
-            opened: op.opened || isPartial(amount, size),
+            opened,
+            opened_on: opened ? today() : null,
             best_before: op.best_before ?? null,
             thawed_on: null,
             added_at: Date.now() / 1000,
@@ -106,6 +129,7 @@ export function applyStockOps(
         update(op.id, (lot) => ({
           ...move(lot, op.place ?? lot.place),
           ...(op.best_before !== undefined && { best_before: op.best_before }),
+          ...(op.opened_on !== undefined && { opened_on: op.opened_on }),
         }));
         break;
       case "stock_move": {
@@ -117,12 +141,16 @@ export function applyStockOps(
         if (op.amount === null || lot.amount === null || op.amount >= lot.amount) {
           lots.set(op.id, moved);
         } else {
-          lots.set(op.id, change(lot, -op.amount));
+          const stays = change(lot, -op.amount);
+          // If all that stays is closed, the open pack is the one that moved.
+          const opened = isPartial(op.amount, lot.size) || (lot.opened && !stays.opened);
+          lots.set(op.id, stays);
           lots.set(op.new_id, {
             ...moved,
             id: op.new_id,
             amount: op.amount,
-            opened: isPartial(op.amount, lot.size),
+            opened,
+            opened_on: opened ? (moved.opened_on ?? today()) : null,
             rev: 0,
           });
         }
@@ -151,6 +179,17 @@ export function applyStockOps(
     }
   }
   return { stock: lots, meals: planned };
+}
+
+/** Until when to use it, and whether that is because it is open. */
+export function useBy(lot: Lot, product?: Product): { day: string; opened: boolean } | null {
+  const { best_before, opened_on, opened, place } = lot;
+  const days = product?.opened_days;
+  const open = opened && opened_on && days && place !== "freezer" ? addDays(opened_on, days) : null;
+  if (open && (!best_before || open < best_before)) {
+    return { day: open, opened: true };
+  }
+  return best_before ? { day: best_before, opened: false } : null;
 }
 
 /** What we put away when this was bought. */
