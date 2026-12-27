@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { allocateInOrder } from "./allocation";
 import type { BaseUnit } from "./amounts";
 import { byId, type Ingredient, type Lot, type Meal, type Product, type Recipe } from "./model";
-import { collectNeeds, findDoubts, formatNeed, inSpoons, suggestPurchase } from "./needs";
+import { collectNeeds, findDoubts, formatNeed, inSpoons, isToShop, suggestPurchase } from "./needs";
 
 const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number | null = null) =>
   ({
@@ -183,7 +183,10 @@ test("does not ask to look while there is plenty", () => {
     const stock = [
       { id: "k", product_id: "kerrie", size: 40, amount, opened: true, place: "pantry" } as Lot,
     ];
-    return findDoubts(allocateInOrder([meal("a"), { ...meal("a"), id: "b" }], recipes, [curry], stock), stock);
+    return findDoubts(
+      allocateInOrder([meal("a"), { ...meal("a"), id: "b" }], recipes, [curry], stock),
+      stock,
+    );
   };
   // Both meals together need 15 g.
   expect(doubts(30)).toEqual([]);
@@ -196,4 +199,13 @@ test("an amount in spoons", () => {
   expect(inSpoons(8.33, curry)).toBe("1 el");
   expect(inSpoons(2.5, curry)).toBe("1 tl");
   expect(inSpoons(15, product("rijst", "g"))).toBeNull();
+});
+
+test("no shopping for what is cooked, on the list or in the past", () => {
+  const day = "2026-12-24";
+  const open = { ...meal("a"), listed: false, cooked: false };
+  expect(isToShop(open, day)).toBe(true);
+  expect(isToShop({ ...open, cooked: true }, day)).toBe(false);
+  expect(isToShop({ ...open, listed: true }, day)).toBe(false);
+  expect(isToShop(open, "2026-12-25")).toBe(false);
 });

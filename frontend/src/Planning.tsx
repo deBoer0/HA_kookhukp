@@ -33,6 +33,7 @@ import {
   type Doubt,
   findDoubts,
   inSpoons,
+  isToShop,
   formatNeed,
   isShort,
   type Need,
@@ -959,9 +960,7 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const open = cookbook.meals.filter(
-    (meal) => hasProducts(meal) && !meal.listed && meal.date >= today(),
-  );
+  const open = cookbook.meals.filter((meal) => hasProducts(meal) && isToShop(meal));
   const meals = open.filter((meal) => !skipped.includes(meal.id));
   const products = byId(cookbook.products);
 

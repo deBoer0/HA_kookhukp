@@ -1,7 +1,12 @@
 import type { Line } from "./allocation";
 import { convert, formatAmount, formatStock, isInCloves, type Purchase, purchase } from "./amounts";
+import { today } from "./dates";
 import type { Lot, Meal, Product, Recipe } from "./model";
 import { ingredientsOf } from "./parts";
+
+/** Whether the shopping still has to be done. For a cooked meal, everything was there. */
+export const isToShop = ({ listed, cooked, date }: Meal, day = today()) =>
+  !listed && !cooked && date >= day;
 
 /** What the chosen meals need of one product. */
 export interface Need {
