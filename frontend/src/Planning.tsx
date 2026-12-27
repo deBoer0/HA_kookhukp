@@ -32,6 +32,8 @@ import {
   collectNeeds,
   type Doubt,
   findDoubts,
+  inSpoons,
+  isToShop,
   formatNeed,
   isShort,
   type Need,
@@ -184,23 +186,26 @@ function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urge
 
 interface DoubtRowProps {
   doubt: Doubt;
+  /** The names of the meals that need it. */
+  meals: string[];
   onOk: () => void;
   onAmount: (total: number) => void;
   onBuy: () => void;
 }
 
 /** Ask to look in the cupboard before we rely on an estimate. */
-function DoubtRow({ doubt, onOk, onAmount, onBuy }: DoubtRowProps) {
+function DoubtRow({ doubt, meals, onOk, onAmount, onBuy }: DoubtRowProps) {
   const { product, taken, total } = doubt;
   const [text, setText] = useState<string | null>(null);
   const typed = text === null ? null : readTotal(text, product);
   const unit = isInCloves(product) ? "tenen" : product.unit;
+  const spoons = inSpoons(taken, product);
   return (
     <li className="put-away">
       <div className="extra doubt">
         <span className="product">{product.name}</span>
         <p className="person">
-          {`${formatRounded(taken, product)} nodig, volgens de voorraad is er ongeveer ${formatRounded(total, product)}`}
+          {`${formatRounded(taken, product)}${spoons ? ` (± ${spoons})` : ""} nodig voor ${meals.join(", ")}. Volgens de voorraad is er ongeveer ${formatRounded(total, product)}.`}
         </p>
         {text === null ? (
           <div className="chips" role="group" aria-label={`${product.name} controleren`}>
@@ -955,9 +960,7 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const open = cookbook.meals.filter(
-    (meal) => hasProducts(meal) && !meal.listed && meal.date >= today(),
-  );
+  const open = cookbook.meals.filter((meal) => hasProducts(meal) && isToShop(meal));
   const meals = open.filter((meal) => !skipped.includes(meal.id));
   const products = byId(cookbook.products);
 
@@ -1183,6 +1186,14 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
                   <DoubtRow
                     key={id}
                     doubt={doubt}
+                    meals={[
+                      ...new Set(
+                        cookbook.meals
+                          .filter((meal) => doubt.meals.includes(meal.id))
+                          .sort(byMoment)
+                          .map((meal) => recipeOf(meal, cookbook)?.name ?? meal.name),
+                      ),
+                    ]}
                     onOk={done}
                     onAmount={(total) => {
                       changesToTotal(doubt.lots, total).forEach((op) => sync.change(op));

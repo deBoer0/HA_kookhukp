@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { allocateInOrder } from "./allocation";
 import type { BaseUnit } from "./amounts";
 import { byId, type Ingredient, type Lot, type Meal, type Product, type Recipe } from "./model";
-import { collectNeeds, findDoubts, formatNeed, suggestPurchase } from "./needs";
+import { collectNeeds, findDoubts, formatNeed, inSpoons, isToShop, suggestPurchase } from "./needs";
 
 const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number | null = null) =>
   ({
@@ -174,4 +174,38 @@ test("asks to look when there is just enough of an estimate", () => {
   // A closed pack is no estimate, an open one is.
   expect(doubts([lot("rijst", 1000, 1000, false)])).toEqual([]);
   expect(doubts([lot("rijst", 1000, 600, true)])).toEqual([["rijst", 500, 600]]);
+});
+
+test("does not ask to look while there is plenty", () => {
+  const curry = { ...product("kerrie", "g", [40]), teaspoon: 2.5 };
+  const recipes = [recipe("a", [line("kerrie", 1, "el")])];
+  const doubts = (amount: number) => {
+    const stock = [
+      { id: "k", product_id: "kerrie", size: 40, amount, opened: true, place: "pantry" } as Lot,
+    ];
+    return findDoubts(
+      allocateInOrder([meal("a"), { ...meal("a"), id: "b" }], recipes, [curry], stock),
+      stock,
+    );
+  };
+  // Both meals together need 15 g.
+  expect(doubts(30)).toEqual([]);
+  expect(doubts(20)).toMatchObject([{ taken: 15, total: 20, meals: ["a4", "b"] }]);
+});
+
+test("an amount in spoons", () => {
+  const curry = { ...product("kerrie", "g"), teaspoon: 2.5 };
+  expect(inSpoons(15, curry)).toBe("2 el");
+  expect(inSpoons(8.33, curry)).toBe("1 el");
+  expect(inSpoons(2.5, curry)).toBe("1 tl");
+  expect(inSpoons(15, product("rijst", "g"))).toBeNull();
+});
+
+test("no shopping for what is cooked, on the list or in the past", () => {
+  const day = "2026-12-24";
+  const open = { ...meal("a"), listed: false, cooked: false };
+  expect(isToShop(open, day)).toBe(true);
+  expect(isToShop({ ...open, cooked: true }, day)).toBe(false);
+  expect(isToShop({ ...open, listed: true }, day)).toBe(false);
+  expect(isToShop(open, "2026-12-25")).toBe(false);
 });
