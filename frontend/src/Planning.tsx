@@ -23,6 +23,7 @@ import {
   newId,
   type Product,
   type Recipe,
+  sameName,
   type Slot,
   SLOT_NAMES,
   SLOTS,
@@ -47,10 +48,11 @@ import {
   formatRounded,
   formatTotal,
   isLastOpened,
+  placeName,
   readTotal,
   totalOf,
 } from "./lots";
-import { suggest, type Suggestion } from "./suggestions";
+import { type Ready, readyToEat, suggest, type Suggestion } from "./suggestions";
 import { ThawLine, ThawTime, thawDeadline, thawNames } from "./thaw";
 
 const recipeOf = (meal: Meal, cookbook: CookbookRows) =>
@@ -146,7 +148,7 @@ function mergeLines(lines: Line[]): Line[] {
 function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urgent: boolean }[] {
   // Without any stock this would only repeat the recipes.
   if (!cookbook.stock.some((lot) => lot.product_id)) {
-    return [];
+    lines = lines.filter((line) => line.product.leftover);
   }
   const absent: string[] = [];
   const notes: { text: string; urgent: boolean }[] = [];
@@ -273,12 +275,13 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
             const details = [
               sauces.length > 0 && `met ${sauces.map((row) => row.name).join(" en ")}`,
               meal.slot !== "dinner" && SLOT_NAMES[meal.slot],
-              meal.recipe_id && servings(meal.servings),
+              meal.leftover && "uit voorraad",
+              (meal.recipe_id || meal.leftover) && servings(meal.servings),
               meal.cooked ? "gekookt" : meal.listed && "op de lijst gezet",
             ].filter(Boolean);
             const notes = stockNotes(allocated.get(meal.id) ?? [], cookbook);
             const thaw = thaws.find((row) => row.meal.id === meal.id);
-            const canCook = hasProducts(meal) && !meal.cooked && day <= today();
+            const canCook = (hasProducts(meal) || meal.leftover) && !meal.cooked && day <= today();
             return (
               <li key={meal.id} className="meal">
                 <div className="row">
@@ -333,7 +336,7 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
                         className="secondary"
                         onClick={() => navigate({ page: "cook", id: meal.id })}
                       >
-                        Gekookt
+                        {meal.leftover ? "Opgegeten" : "Gekookt"}
                       </button>
                     )}
                   </div>
@@ -374,7 +377,16 @@ interface MealFormProps {
   cookbook: CookbookRows;
 }
 
-type Dish = Pick<Meal, "recipe_id" | "name">;
+type Dish = Pick<Meal, "recipe_id" | "name" | "leftover">;
+
+const readyText = ({ amount, places, best_before }: Ready) =>
+  [
+    amount === null ? "in huis" : servings(amount),
+    places.map((place) => placeName(place).toLocaleLowerCase("nl")).join(" en "),
+    best_before && `houdbaar tot ${shortDay(best_before)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 /** More than this pushes the other recipes too far down. */
 const SUGGESTIONS = 5;
@@ -411,7 +423,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
     return recipe
       ? { recipe_id: recipe.id, name: recipe.name }
       : meal
-        ? { recipe_id: meal.recipe_id, name: meal.name }
+        ? { recipe_id: meal.recipe_id, name: meal.name, leftover: meal.leftover }
         : null;
   });
   // What a meal without a recipe needs.
@@ -421,7 +433,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
   }));
   const known: Known = { products: cookbook.products, recipes: [], servings: "" };
   const typedProducts =
-    dish?.recipe_id === null
+    dish?.recipe_id === null && !dish.leftover
       ? toIngredients([...products.lines, ...readAdding(products.adding, known)], known)
       : { ingredients: [], new_products: [] };
   const [sauces, setSauces] = useState(() =>
@@ -442,7 +454,16 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
     .filter((row) => row.recipe_id)
     .reduce<Meal | null>((last, row) => (last && last.rev > row.rev ? last : row), null);
   const usual = household ?? latest?.servings;
-  const portions = count ?? usual ?? recipe?.servings ?? 2;
+  // What the other meals leave of what is ready to eat.
+  const ready = useMemo(() => readyToEat(cookbook, id), [cookbook, id]);
+  const chosenReady = dish?.leftover
+    ? ready.find((row) => sameName(row.name, dish.name))
+    : undefined;
+  const portions =
+    count ??
+    (chosenReady?.amount
+      ? Math.max(1, Math.min(usual ?? 2, Math.floor(chosenReady.amount)))
+      : (usual ?? recipe?.servings ?? 2));
 
   // Tell right away when something has to come out of the freezer, or cannot in time.
   const draft: Meal | null =
@@ -494,8 +515,12 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
       ? mains
       : fitting;
 
+  const shownReady = ready.filter((row) =>
+    row.name.toLocaleLowerCase("nl").includes(typed.toLocaleLowerCase("nl")),
+  );
+
   const choose = ({ id: recipe_id, name }: Recipe) => {
-    setDish({ recipe_id, name });
+    setDish({ recipe_id, name, leftover: false });
     setProblem(null);
   };
 
@@ -537,7 +562,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
 
   const save = async () => {
     // A name that was typed but not chosen counts as well.
-    const chosen = dish ?? (typed ? { recipe_id: null, name: typed } : null);
+    const chosen = dish ?? (typed ? { recipe_id: null, name: typed, leftover: false } : null);
     if (!chosen) {
       setProblem("Kies een recept, of typ wat jullie gaan eten.");
       return;
@@ -700,8 +725,17 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                 </button>
               </div>
             )}
-            {dish.recipe_id ? (
-              servingsField
+            {dish.recipe_id || dish.leftover ? (
+              <>
+                {servingsField}
+                {dish.leftover && (
+                  <p className={chosenReady ? "hint" : "hint urgent"}>
+                    {chosenReady
+                      ? readyText(chosenReady)
+                      : "Hier is niets meer van over voor deze maaltijd."}
+                  </p>
+                )}
+              </>
             ) : (
               <>
                 <h2 className="spaced">Wat gebruik je ervoor?</h2>
@@ -721,7 +755,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
               </>
             )}
             <ChooseSauces dish={recipe} cookbook={cookbook} chosen={sauces} onChange={setSauces} />
-            {!dish.recipe_id && sauces.length > 0 && servingsField}
+            {!dish.recipe_id && !dish.leftover && sauces.length > 0 && servingsField}
             {thaw && (
               <p className={thaw.latest <= new Date() ? "notice warning" : "notice"} role="status">
                 {thaw.latest <= new Date()
@@ -753,6 +787,38 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                 />
               )}
             </Field>
+            {shownReady.length > 0 && (
+              <>
+                <h2 className="spaced">Restjes en kant-en-klaar</h2>
+                <ul className="choices" aria-label="Restjes en kant-en-klaar">
+                  {shownReady.map((row) => (
+                    <li key={row.name}>
+                      <button
+                        type="button"
+                        className="toggle"
+                        onClick={() => {
+                          setDish({ recipe_id: null, name: row.name, leftover: true });
+                          setProblem(null);
+                        }}
+                      >
+                        <span className="label">
+                          <span className="product">{row.name}</span>
+                          <span
+                            className={
+                              row.best_before && row.best_before < (day || today())
+                                ? "person urgent"
+                                : "person"
+                            }
+                          >
+                            {readyText(row)}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {!typed && suggestions.length > 0 && (
               <>
                 <h2 className="spaced">{SLOT_NAMES[slot]} met wat er in huis is</h2>
@@ -795,7 +861,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                   <button
                     type="button"
                     className="toggle"
-                    onClick={() => setDish({ recipe_id: null, name: typed })}
+                    onClick={() => setDish({ recipe_id: null, name: typed, leftover: false })}
                   >
                     <span className="label">
                       <span className="product">“{typed}”</span>

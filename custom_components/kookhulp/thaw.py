@@ -143,17 +143,19 @@ def _moment(moment: datetime, now: datetime) -> str:
     return f"{day} om {moment:%H:%M}"
 
 
+def _size(amount: float, product: dict[str, Any]) -> str:
+    if product.get("leftover"):
+        return "1 portie" if amount == 1 else format_size(amount, "porties")
+    return format_size(amount, product["unit"])
+
+
 def _texts(thaw: dict[str, Any], now: datetime) -> tuple[str, str]:
     """Return the title and the message."""
     amounts = []
     for part in thaw["parts"]:
         amount = part["amount"] or part["lot"]["amount"]
         name = part["product"]["name"]
-        amounts.append(
-            f"{name} ({format_size(amount, part['product']['unit'])})"
-            if amount
-            else name
-        )
+        amounts.append(f"{name} ({_size(amount, part['product'])})" if amount else name)
     meal = thaw["meal"]
     late = thaw["latest"] <= now
     until = (

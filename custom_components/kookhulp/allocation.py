@@ -33,6 +33,9 @@ _PIECES = ("teen", "plak", "blokje", "takje", "blaadje")
 # For something in the freezer of which nobody has said how long it takes.
 DEFAULT_THAW_HOURS = 24
 
+# How long leftovers stay good in the refrigerator, also after thawing.
+LEFTOVER_DAYS = 2
+
 type Rows = list[dict[str, Any]]
 
 
@@ -60,6 +63,24 @@ def needed_amount(
     return amount * size if unit in _PACKAGES and size is not None else None
 
 
+def leftover_product(name: str) -> dict[str, Any]:
+    """Return leftovers as if they were a product that is counted in servings."""
+    return {
+        "id": None,
+        "name": name,
+        "leftover": True,
+        "unit": "stuks",
+        "units": [],
+        "last_size": None,
+        "substitutes": [],
+        "thaw_hours": DEFAULT_THAW_HOURS,
+    }
+
+
+def _leftover_key(name: str) -> str:
+    return name.strip().lower()
+
+
 def _candidates(
     product: dict[str, Any],
     products: dict[str, dict[str, Any]],
@@ -71,6 +92,13 @@ def _candidates(
         for key in product["substitutes"]
         if key in products and products[key]["unit"] == product["unit"]
     ]
+    if product.get("leftover"):
+        name = _leftover_key(product["name"])
+        lots = [
+            lot
+            for lot in lots
+            if lot["product_id"] is None and _leftover_key(lot["name"]) == name
+        ]
     return sorted(
         (lot for lot in lots if lot["product_id"] in order),
         key=lambda lot: (
@@ -140,8 +168,16 @@ def allocate(
         meals, key=lambda meal: (meal["date"], SLOTS.index(meal["slot"]), meal["id"])
     ):
         lines = result.setdefault(meal["id"], [])
-        for ingredient, factor, optional in _ingredients_of(meal, recipes_by_id):
-            product = products_by_id.get(ingredient["product_id"])
+        needs = [
+            (products_by_id.get(ingredient["product_id"]), ingredient, factor, optional)
+            for ingredient, factor, optional in _ingredients_of(meal, recipes_by_id)
+        ]
+        if meal.get("leftover"):
+            serving = {"amount": 1, "unit": "stuks"}
+            needs.insert(
+                0, (leftover_product(meal["name"]), serving, meal["servings"], False)
+            )
+        for product, ingredient, factor, optional in needs:
             if product is None:
                 continue
             needed = needed_amount(ingredient, factor, product)
@@ -219,7 +255,9 @@ def find_thaws(
         for line in allocated[meal["id"]]:
             for take in line["takes"]:
                 lot = take["lot"]
-                product = products[lot["product_id"]]
+                product = products.get(lot["product_id"]) or leftover_product(
+                    lot["name"]
+                )
                 hours = product["thaw_hours"]
                 if hours is None:
                     hours = DEFAULT_THAW_HOURS

@@ -22,7 +22,7 @@ from .validation import ID, IDS, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -179,6 +179,7 @@ class Database:
             cookbook.KINDS_SCHEMA,
             stock.LEFTOVERS_SCHEMA,
             cookbook.SAUCES_SCHEMA + planning.MEAL_SAUCES_SCHEMA,
+            planning.LEFTOVER_SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(

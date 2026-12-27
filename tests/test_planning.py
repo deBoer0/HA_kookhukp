@@ -238,3 +238,17 @@ def test_sauce_with_a_meal(database: Database) -> None:
     database.cookbook.set_recipe_removed({"key": "soep", "removed": True}, "rene")
     again = save_meal(database, base_rev=older["rev"], servings=3, sauces=["soep"])
     assert again["servings"] == 3
+
+
+def test_leftovers_as_a_meal(database: Database) -> None:
+    """A meal can be what is left of another one."""
+    values = {"recipe_id": None, "name": "Tomatensoep"}
+    meal = save_meal(database, leftover=True, **values)
+    assert meal["leftover"]
+    # An older app leaves it as it is, until it becomes something else.
+    meal = save_meal(database, base_rev=meal["rev"], **{**values, "servings": 1})
+    assert meal["leftover"]
+    meal = save_meal(database, base_rev=meal["rev"], **{**values, "name": "Uit eten"})
+    assert not meal["leftover"]
+    meal = save_meal(database, base_rev=meal["rev"], leftover=True)
+    assert (meal["recipe_id"], meal["leftover"]) == ("saus", False)

@@ -9,7 +9,9 @@ import {
   type CookbookRows,
   type Lot,
   type Meal,
+  type Place,
   type Recipe,
+  sameName,
 } from "./model";
 import { isShort } from "./needs";
 import { mainIdOf, usualVariant } from "./variants";
@@ -36,7 +38,7 @@ const SPOONS = ["tl", "el", "snuf", "scheut"];
 const SPOON_WEIGHT = 0.25;
 
 /** What the other meals leave. */
-function leftOver(meals: Meal[], cookbook: CookbookRows): Lot[] {
+export function leftOver(meals: Meal[], cookbook: CookbookRows): Lot[] {
   const left = new Map(cookbook.stock.map((lot) => [lot.id, lot.amount]));
   for (const { takes } of [...allocate(meals, cookbook).values()].flat()) {
     for (const { lot, amount } of takes) {
@@ -145,3 +147,43 @@ const compare = (a: Suggestion, b: Suggestion) =>
   Number(a.tooLate !== null) - Number(b.tooLate !== null) ||
   b.score - a.score ||
   a.missing.length - b.missing.length;
+
+/** Leftovers and what is ready to eat, all of the same name together. */
+export interface Ready {
+  name: string;
+  /** In servings. Null: there is some. */
+  amount: number | null;
+  places: Place[];
+  /** The first date. */
+  best_before: string | null;
+}
+
+/** What the other meals leave of it. What has to be eaten first comes first. */
+export function readyToEat(cookbook: CookbookRows, mealId: string, now = new Date()): Ready[] {
+  const ahead = cookbook.meals.filter(
+    (meal) => meal.id !== mealId && !meal.cooked && meal.date >= toDay(now),
+  );
+  const found: Ready[] = [];
+  for (const { product_id, name, amount, place, best_before } of leftOver(ahead, cookbook)) {
+    if (product_id !== null || !name) {
+      continue;
+    }
+    const same = found.find((row) => sameName(row.name, name));
+    if (!same) {
+      found.push({ name, amount, places: [place], best_before });
+      continue;
+    }
+    same.amount = same.amount === null || amount === null ? null : same.amount + amount;
+    if (!same.places.includes(place)) {
+      same.places.push(place);
+    }
+    if (best_before && (!same.best_before || best_before < same.best_before)) {
+      same.best_before = best_before;
+    }
+  }
+  return found.sort(
+    (a, b) =>
+      (a.best_before ?? "9999").localeCompare(b.best_before ?? "9999") ||
+      a.name.localeCompare(b.name, "nl"),
+  );
+}

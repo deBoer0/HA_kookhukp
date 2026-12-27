@@ -284,8 +284,12 @@ export const isInCloves = ({ unit, units }: Sized) =>
   unit === "stuks" && units.some(({ name, amount }) => name === "bol" && amount > 1);
 
 /** Show an amount of a product: like a size, but garlic is in cloves. */
-export const formatStock = (amount: number, product: Sized) =>
-  isInCloves(product) ? formatNamed(amount, "teen") : formatSize(amount, product.unit);
+export const formatStock = (amount: number, product: Sized & { leftover?: boolean }) =>
+  product.leftover
+    ? `${formatAmount(amount, "")} ${amount === 1 ? "portie" : "porties"}`
+    : isInCloves(product)
+      ? formatNamed(amount, "teen")
+      : formatSize(amount, product.unit);
 
 /** Show a number of packs, such as 2 bollen or 2 × 400 g. */
 export function formatPacks(count: number, size: number, product: Sized): string {

@@ -9,6 +9,9 @@ import { convert } from "./amounts";
 import {
   byId,
   byMoment,
+  leftoverProduct,
+  productOf,
+  sameName,
   type CookbookRows,
   type Ingredient,
   type Lot,
@@ -22,7 +25,7 @@ import { ingredientsOf } from "./parts";
 
 export interface Line {
   product: Product;
-  /** Which one of the flattened ingredients of the recipe this is. */
+  /** Which one of the flattened ingredients of the recipe this is, or -1 for leftovers. */
   index: number;
   ingredient: Ingredient;
   optional: boolean;
@@ -76,10 +79,14 @@ export function candidates(
     ...product.substitutes.filter((id) => products.get(id)?.unit === product.unit),
   ];
   return lots
-    .filter((lot) => lot.product_id !== null && order.includes(lot.product_id))
+    .filter((lot) =>
+      product.leftover
+        ? lot.product_id === null && sameName(lot.name ?? "", product.name)
+        : lot.product_id !== null && order.includes(lot.product_id),
+    )
     .sort(
       (a, b) =>
-        order.indexOf(a.product_id!) - order.indexOf(b.product_id!) ||
+        order.indexOf(a.product_id ?? "") - order.indexOf(b.product_id ?? "") ||
         compare(a.place === "freezer", b.place === "freezer") ||
         compare(!a.opened, !b.opened) ||
         compare(a.best_before ?? "9999", b.best_before ?? "9999") ||
@@ -102,9 +109,22 @@ export function allocateInOrder(
   for (const meal of meals) {
     const lines: Line[] = [];
     result.set(meal.id, lines);
-    const ingredients = ingredientsOf(meal, recipesById);
-    for (const [index, { ingredient, factor, optional, pinch }] of ingredients.entries()) {
-      const product = productsById.get(ingredient.product_id ?? "");
+    const needs = ingredientsOf(meal, recipesById).map((row, index) => ({
+      ...row,
+      index,
+      product: productsById.get(row.ingredient.product_id ?? ""),
+    }));
+    if (meal.leftover) {
+      needs.unshift({
+        index: -1,
+        product: leftoverProduct(meal.name),
+        ingredient: { product_id: null, amount: 1, unit: "stuks", note: "", optional: false },
+        factor: meal.servings,
+        optional: false,
+        pinch: false,
+      });
+    }
+    for (const { index, product, ingredient, factor, optional, pinch } of needs) {
       if (!product) {
         continue;
       }
@@ -173,7 +193,7 @@ export function findThaws(cookbook: CookbookRows, now = new Date()): Thaw[] {
     let longest = 0;
     for (const { optional, takes } of allocated.get(meal.id)!) {
       for (const { lot, amount } of takes) {
-        const product = products.get(lot.product_id!)!;
+        const product = productOf(lot, products);
         const hours = product.thaw_hours ?? DEFAULT_THAW_HOURS;
         if (lot.place === "freezer" && !optional && hours > 0) {
           longest = Math.max(longest, hours);

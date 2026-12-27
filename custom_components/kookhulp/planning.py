@@ -71,6 +71,13 @@ MEAL_SAUCES_SCHEMA = """
 ALTER TABLE meal ADD COLUMN sauces TEXT NOT NULL DEFAULT '[]';
 """
 
+# Whether the name of the meal is that of leftovers, or of something ready to eat, in
+# the stock. It is not a certain lot: part of one can go from the freezer to the
+# refrigerator, and then becomes another.
+LEFTOVER_SCHEMA = """
+ALTER TABLE meal ADD COLUMN leftover INTEGER NOT NULL DEFAULT 0;
+"""
+
 # How long a phone still gets meals that are over.
 _KEEP = timedelta(days=35)
 
@@ -100,6 +107,7 @@ SAVE_MEAL = {
         ),
         # An older app does not send this either.
         vol.Optional("sauces"): vol.All([ID], vol.Length(max=10), vol.Unique()),
+        vol.Optional("leftover"): bool,
     },
     # Products of the meal that did not exist yet.
     vol.Optional("new_products", default=list): NEW_PRODUCTS,
@@ -148,6 +156,8 @@ class Planning:
             current = self._read("meal", key)
             missing: dict[str, dict[str, Any]] = {}
             if meal["recipe_id"] is not None:
+                meal = {**meal, "ingredients": [], "leftover": False}
+            elif meal.get("leftover"):
                 meal = {**meal, "ingredients": []}
             elif "ingredients" in meal:
                 missing, ingredients = self._db.cookbook.match_ingredients(
@@ -158,6 +168,10 @@ class Planning:
                 return {"meals": [existing(current)]}
             if meal["recipe_id"] is not None:
                 self._check_exists("recipe", meal["recipe_id"])
+            same_name = current is not None and current["name"] == meal["name"]
+            leftover = meal.get(
+                "leftover", bool(same_name and current and current["leftover"])
+            )
             sauces = meal.get("sauces", current["sauces"] if current else [])
             if current is None or sauces != current["sauces"]:
                 for sauce_id in sauces:
@@ -178,11 +192,13 @@ class Planning:
             self._db.conn.execute(
                 "INSERT INTO meal "
                 "(id, date, slot, recipe_id, name, servings, ingredients, sauces, "
-                "added_by, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "leftover, added_by, rev) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO UPDATE SET date = excluded.date, "
                 "slot = excluded.slot, recipe_id = excluded.recipe_id, "
                 "name = excluded.name, servings = excluded.servings, "
                 "ingredients = excluded.ingredients, sauces = excluded.sauces, "
+                "leftover = excluded.leftover, "
                 "listed_at = CASE WHEN ? THEN listed_at END, "
                 "cooked_at = CASE WHEN ? THEN cooked_at END, rev = excluded.rev",
                 (
@@ -194,6 +210,7 @@ class Planning:
                     meal["servings"],
                     json.dumps(ingredients),
                     json.dumps(sauces),
+                    leftover,
                     user_id,
                     self._db.next_rev(),
                     bool(same_products),
@@ -337,6 +354,7 @@ def _meal(row: sqlite3.Row) -> dict[str, Any]:
         "servings": row["servings"],
         "ingredients": json.loads(row["ingredients"]),
         "sauces": json.loads(row["sauces"]),
+        "leftover": bool(row["leftover"]),
         "listed": row["listed_at"] is not None,
         "cooked": row["cooked_at"] is not None,
         "removed": row["removed_at"] is not None,

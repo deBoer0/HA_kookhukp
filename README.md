@@ -17,6 +17,7 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Is er volgens de voorraad maar net genoeg van iets dat een schatting is, dan vraagt “Lijst maken” om dat even te controleren.
 - Bij Voorraad zie je wat er in de kast, koelkast en vriezer ligt. Je vult het zelf aan, of via “Opruimen” na het boodschappen doen. “Gekookt” boekt de ingrediënten af. Dit kan allemaal ook zonder bereik.
 - Restjes en kant-en-klaar eten, zoals soep, noteer je met een naam en een aantal porties. Na het koken kan dat ook via “Gekookt”. De app stelt een datum voor: 2 dagen in de koelkast, 3 maanden in de vriezer.
+- Restjes en kant-en-klaar eten kies je bij het inplannen net als een recept. De app houdt de porties daarvoor apart, herinnert aan het ontdooien, en boekt ze af met “Opgegeten”.
 - Per product kun je instellen hoeveel dagen het na openen goed blijft. De app onthoudt wanneer een verpakking openging. “Eerst opmaken” bovenaan de voorraad toont wat deze week op moet.
 - Bij het inplannen staan bovenaan de recepten waarvoor het meeste al in huis is, met wat er nog ontbreekt. Wat voor een andere geplande maaltijd nodig is, telt niet mee.
 - Een maaltijd zonder recept kan losse producten hebben, zoals een rollade en rodekool. Die tellen dan mee voor de voorraad, de boodschappen en het ontdooien.
