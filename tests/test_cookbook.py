@@ -319,6 +319,21 @@ def test_kinds(cookbook: Cookbook) -> None:
         cookbook.save_recipe(older, None)["recipes"][0]["kinds"]
         == values["kinds"][1::-1]
     )
+    assert check(recipe("saus", kinds=["sauce"]))["recipe"]["kinds"] == ["sauce"]
     for kinds in ([], ["snack"]):
         with pytest.raises(vol.Invalid):
             check(recipe("taart", kinds=kinds))
+
+
+def test_sauces_of_a_recipe(cookbook: Cookbook) -> None:
+    """A recipe knows which sauces go with it."""
+    cookbook.save_recipe(recipe("saus", kinds=["sauce"]), None)
+    [dish] = cookbook.save_recipe(recipe("friet", sauces=["saus"]), None)["recipes"]
+    assert dish["sauces"] == ["saus"]
+    # An older app leaves them as they are.
+    [older] = cookbook.save_recipe(recipe("friet", dish["rev"], name="Patat"), None)[
+        "recipes"
+    ]
+    assert older["sauces"] == ["saus"]
+    with refused("not_found"):
+        cookbook.save_recipe(recipe("friet", older["rev"], sauces=["weg"]), None)

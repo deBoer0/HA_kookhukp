@@ -219,3 +219,22 @@ def test_meal_with_its_own_products(database: Database) -> None:
     # A recipe has its own ingredients.
     [meal] = restored["meals"]
     assert save_meal(database, base_rev=meal["rev"])["ingredients"] == []
+
+
+def test_sauce_with_a_meal(database: Database) -> None:
+    """A sauce belongs to the meal, and brings products that are not on the list."""
+    meal = save_meal(database)
+    assert meal["sauces"] == []
+    set_listed(database, "m")
+    [listed] = database.planning.read()["meals"]
+    changed = save_meal(database, base_rev=listed["rev"], sauces=["soep"])
+    assert (changed["sauces"], changed["listed"]) == (["soep"], False)
+    # An older app leaves it as it is.
+    older = save_meal(database, base_rev=changed["rev"], servings=7)
+    assert older["sauces"] == ["soep"]
+    with refused("not_found"):
+        save_meal(database, base_rev=older["rev"], sauces=["weg"])
+    # A sauce that was removed does not get in the way of another change.
+    database.cookbook.set_recipe_removed({"key": "soep", "removed": True}, "rene")
+    again = save_meal(database, base_rev=older["rev"], servings=3, sauces=["soep"])
+    assert again["servings"] == 3

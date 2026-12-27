@@ -17,13 +17,15 @@ import {
   newId,
   type Recipe,
   sameName,
-  type Slot,
-  SLOT_NAMES,
-  SLOTS,
+  type Kind,
+  KIND_NAMES,
+  KINDS,
+  toggleKind,
 } from "./model";
 import { contains } from "./parts";
 import { requestProblem } from "./Recipes";
 import { Header, NoData, useShell } from "./shell";
+import { LinkSauces, saucesFor } from "./Sauces";
 import { mainIdOf } from "./variants";
 
 /** Kept on the phone while typing, so an interruption costs nothing. */
@@ -33,7 +35,9 @@ interface Draft {
   /** The main recipe, if this is a variant. */
   variant_of?: string | null;
   /** Missing in a draft from before version 0.11.0. */
-  kinds?: Slot[];
+  kinds?: Kind[];
+  /** Missing in a draft from before version 0.14.0. */
+  sauces?: string[];
   name: string;
   servings: string;
   minutes: string;
@@ -44,11 +48,12 @@ interface Draft {
   adding: Line;
 }
 
-function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows, kind?: Slot): Draft {
+function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows, kind?: Kind): Draft {
   return {
     id: recipe?.id ?? newId(),
     base_rev: recipe?.rev ?? 0,
     variant_of: recipe?.variant_of ?? null,
+    sauces: recipe?.sauces ?? [],
     kinds: recipe ? kindsOf(recipe) : [kind ?? "dinner"],
     name: recipe?.name ?? "",
     servings: String(recipe?.servings ?? 4),
@@ -80,13 +85,13 @@ const wholeNumber = (text: string, max: number) => {
 };
 
 /** Returns the message for the server, or what is wrong. */
-function toRequest(draft: Draft, known: Known): CookbookRequest | string {
+function toRequest(draft: Draft, known: Known, sauces: Recipe[]): CookbookRequest | string {
   if (!draft.name.trim()) {
     return "Geef het recept een naam.";
   }
   const kinds = draft.kinds ?? ["dinner"];
   if (kinds.length === 0) {
-    return "Kies waarvoor het recept is, zoals lunch of avondeten.";
+    return "Kies wat voor recept het is, zoals avondeten of saus.";
   }
   const servings = wholeNumber(draft.servings, 100);
   if (servings === null) {
@@ -109,6 +114,10 @@ function toRequest(draft: Draft, known: Known): CookbookRequest | string {
       name: draft.name.trim(),
       variant_of: draft.variant_of ?? null,
       kinds,
+      // Not one that was removed in the meantime.
+      sauces: kinds.includes("sauce")
+        ? []
+        : (draft.sauces ?? []).filter((id) => sauces.some((row) => row.id === id)),
       servings,
       minutes,
       method: draft.method.trim(),
@@ -126,7 +135,7 @@ interface EditRecipeProps {
   /** The id for the variant, that the meal form is waiting for. */
   newId?: string;
   /** What a new recipe is probably for. */
-  kind?: Slot;
+  kind?: Kind;
 }
 
 export function EditRecipe({ id, copy, newId: variantId, kind }: EditRecipeProps) {
@@ -210,6 +219,7 @@ function RecipeForm(props: RecipeFormProps) {
 
   const recipes = byId(cookbook.recipes);
   const main = recipes.get(draft.variant_of ?? "");
+  const sauces = saucesFor(recipes.get(draft.id), cookbook.recipes);
   const known: Known = {
     products: cookbook.products,
     recipes: cookbook.recipes.filter((recipe) => !contains(recipe, draft.id, recipes)),
@@ -236,7 +246,7 @@ function RecipeForm(props: RecipeFormProps) {
       adding: emptyLine(),
       ...(asNew && { id: newId(), base_rev: 0 }),
     };
-    const request = toRequest(complete, known);
+    const request = toRequest(complete, known, sauces);
     if (typeof request === "string") {
       setProblem(request);
       return;
@@ -348,27 +358,19 @@ function RecipeForm(props: RecipeFormProps) {
           )}
         </Field>
         <div className="field">
-          <strong>Voor</strong>
-          <div className="chips" role="group" aria-label="Voor">
-            {SLOTS.map((slot) => {
+          <strong>Soort recept</strong>
+          <div className="chips" role="group" aria-label="Soort recept">
+            {KINDS.map((kind) => {
               const kinds = draft.kinds ?? ["dinner"];
-              const chosen = kinds.includes(slot);
               return (
                 <button
-                  key={slot}
+                  key={kind}
                   type="button"
                   className="chip"
-                  aria-pressed={chosen}
-                  onClick={() =>
-                    change({
-                      // In the order of the day, like the server does.
-                      kinds: SLOTS.filter((other) =>
-                        other === slot ? !chosen : kinds.includes(other),
-                      ),
-                    })
-                  }
+                  aria-pressed={kinds.includes(kind)}
+                  onClick={() => change({ kinds: toggleKind(kinds, kind) })}
                 >
-                  {SLOT_NAMES[slot]}
+                  {KIND_NAMES[kind]}
                 </button>
               );
             })}
@@ -406,6 +408,14 @@ function RecipeForm(props: RecipeFormProps) {
           known={known}
           onChange={change}
         />
+
+        {sauces.length > 0 && !draft.kinds?.includes("sauce") && (
+          <LinkSauces
+            sauces={sauces}
+            chosen={draft.sauces ?? []}
+            onChange={(chosen) => change({ sauces: chosen })}
+          />
+        )}
 
         <Field label="Bereiding" hint="Begin elke stap op een nieuwe regel.">
           {(id) => (

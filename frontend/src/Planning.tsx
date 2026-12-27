@@ -39,6 +39,7 @@ import {
 import { hasProducts } from "./parts";
 import { addToList, EditPurchase, findItem, pick } from "./purchase";
 import { requestProblem, servings, Stepper } from "./Recipes";
+import { ChooseSauces } from "./Sauces";
 import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
 import { familyOf, isFor, mainRecipes, usualVariant } from "./variants";
 import {
@@ -268,7 +269,9 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
         <ul>
           {meals.map((meal) => {
             const recipe = recipeOf(meal, cookbook);
+            const sauces = cookbook.recipes.filter((row) => meal.sauces?.includes(row.id));
             const details = [
+              sauces.length > 0 && `met ${sauces.map((row) => row.name).join(" en ")}`,
               meal.slot !== "dinner" && SLOT_NAMES[meal.slot],
               meal.recipe_id && servings(meal.servings),
               meal.cooked ? "gekookt" : meal.listed && "op de lijst gezet",
@@ -304,7 +307,7 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
                     <Icon path={icons.edit} />
                   </button>
                 </div>
-                {(notes.length > 0 || thaw || canCook) && (
+                {(notes.length > 0 || thaw || canCook || sauces.length > 0) && (
                   <div className="extra">
                     {notes.map(({ text, urgent }) => (
                       <p key={text} className={urgent ? "person urgent" : "person"}>
@@ -312,6 +315,18 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
                       </p>
                     ))}
                     {thaw && <ThawLine thaw={thaw} />}
+                    {sauces.map((row) => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        className="text"
+                        onClick={() =>
+                          navigate({ page: "recipe", id: row.id, servings: meal.servings })
+                        }
+                      >
+                        Recept {row.name}
+                      </button>
+                    ))}
                     {canCook && (
                       <button
                         type="button"
@@ -384,7 +399,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
   const [day, setDay] = useState(start.date ?? meal?.date ?? today());
   const [slot, setSlot] = useState<Slot>(() => {
     const given = cookbook.recipes.find((row) => row.id === start.recipe);
-    const kinds = given ? kindsOf(given) : [];
+    const kinds = SLOTS.filter((row) => given && kindsOf(given).includes(row));
     return (
       start.slot ?? meal?.slot ?? (kinds.includes("dinner") ? "dinner" : (kinds[0] ?? "dinner"))
     );
@@ -409,6 +424,12 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
     dish?.recipe_id === null
       ? toIngredients([...products.lines, ...readAdding(products.adding, known)], known)
       : { ingredients: [], new_products: [] };
+  const [sauces, setSauces] = useState(() =>
+    // One that was removed in the meantime cannot be saved again.
+    (start.sauces ?? meal?.sauces ?? []).filter((key) =>
+      cookbook.recipes.some((row) => row.id === key),
+    ),
+  );
   const [count, setCount] = useState<number | null>(start.servings ?? meal?.servings ?? null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -431,6 +452,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
           slot,
           servings: portions,
           ingredients: typeof typedProducts === "string" ? [] : typedProducts.ingredients,
+          sauces,
           listed: false,
           cooked: meal?.cooked ?? false,
           removed: false,
@@ -484,6 +506,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
         id: meal?.id,
         date: day || undefined,
         slot,
+        sauces,
         servings: count ?? undefined,
         recipe: source.id,
         variant,
@@ -531,6 +554,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
       slot,
       servings: portions,
       ingredients: typedProducts.ingredients.map(({ part_id: _, ...line }) => line),
+      sauces,
     };
     const request: CookbookRequest = {
       type: "kookhulp/meal/save",
@@ -546,7 +570,8 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
       if (
         meal?.listed &&
         (values.recipe_id !== meal.recipe_id ||
-          (values.recipe_id && portions !== meal.servings) ||
+          ((values.recipe_id || sauces.length > 0) && portions !== meal.servings) ||
+          [...sauces].sort().join() !== [...(meal.sauces ?? [])].sort().join() ||
           amounts(values.ingredients) !== amounts(meal.ingredients ?? []))
       ) {
         showToast({ text: "De boodschappenlijst is niet aangepast. Kijk die zelf na." });
@@ -589,39 +614,48 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
             Zonder verbinding kun je de planning bekijken, maar niet wijzigen.
           </p>
         )}
-        <div className="fields">
-          <Field label="Dag">
-            {(field) => (
-              <input
-                id={field}
-                type="date"
-                value={day}
-                onChange={(event) => setDay(event.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="Maaltijd">
-            {(field) => (
-              <select
-                id={field}
-                value={slot}
-                onChange={(event) => setSlot(event.target.value as Slot)}
+        <Field label="Dag">
+          {(field) => (
+            <input
+              id={field}
+              type="date"
+              value={day}
+              onChange={(event) => setDay(event.target.value)}
+            />
+          )}
+        </Field>
+        <div className="field">
+          <strong>Maaltijd</strong>
+          <div className="chips" role="group" aria-label="Maaltijd">
+            {SLOTS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="chip"
+                aria-pressed={value === slot}
+                onClick={() => {
+                  setSlot(value);
+                  setAllShown(false);
+                }}
               >
-                {SLOTS.map((value) => (
-                  <option key={value} value={value}>
-                    {SLOT_NAMES[value]}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
+                {SLOT_NAMES[value]}
+              </button>
+            ))}
+          </div>
         </div>
 
         {dish ? (
           <>
             <div className="notice row chosen-dish">
               <strong>{recipe?.name ?? dish.name}</strong>
-              <button type="button" className="text" onClick={() => setDish(null)}>
+              <button
+                type="button"
+                className="text"
+                onClick={() => {
+                  setDish(null);
+                  setSauces([]);
+                }}
+              >
                 Iets anders
               </button>
             </div>
@@ -665,6 +699,10 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
                 />
               </>
             )}
+            <ChooseSauces dish={recipe} cookbook={cookbook} chosen={sauces} onChange={setSauces} />
+            {!dish.recipe_id && sauces.length > 0 && (
+              <Stepper value={portions} onChange={setCount} />
+            )}
             {thaw && (
               <p className={thaw.latest <= new Date() ? "notice warning" : "notice"} role="status">
                 {thaw.latest <= new Date()
@@ -698,7 +736,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
             </Field>
             {!typed && suggestions.length > 0 && (
               <>
-                <h2 className="spaced">Goed te maken met wat er in huis is</h2>
+                <h2 className="spaced">{SLOT_NAMES[slot]} met wat er in huis is</h2>
                 <ul className="choices" aria-label="Suggesties">
                   {suggestions.slice(0, allShown ? undefined : SUGGESTIONS).map((suggestion) => (
                     <li key={suggestion.recipe.id}>

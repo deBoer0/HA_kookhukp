@@ -5,9 +5,9 @@ import {
   type CookbookRows,
   kindsOf,
   type Recipe,
-  type Slot,
-  SLOT_NAMES,
-  SLOTS,
+  type Kind,
+  KIND_NAMES,
+  KINDS,
 } from "./model";
 import { flatten } from "./parts";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
@@ -43,11 +43,11 @@ function matches(
 
 const kindText = (recipe: Recipe) =>
   kindsOf(recipe)
-    .map((slot) => SLOT_NAMES[slot])
+    .map((kind) => KIND_NAMES[kind])
     .join(", ")
     .toLocaleLowerCase("nl");
 
-export function Recipes({ kind }: { kind?: Slot }) {
+export function Recipes({ kind }: { kind?: Kind }) {
   const { state, navigate } = useShell();
   const [search, setSearch] = useState("");
   const { cookbook } = state;
@@ -112,15 +112,15 @@ export function Recipes({ kind }: { kind?: Slot }) {
                   onChange={(event) => setSearch(event.target.value)}
                 />
                 <div className="chips" role="group" aria-label="Soort recept">
-                  {[undefined, ...SLOTS].map((slot) => (
+                  {[undefined, ...KINDS].map((row) => (
                     <button
-                      key={slot ?? "all"}
+                      key={row ?? "all"}
                       type="button"
                       className="chip"
-                      aria-pressed={kind === slot}
-                      onClick={() => navigate({ page: "recipes", kind: slot }, true)}
+                      aria-pressed={kind === row}
+                      onClick={() => navigate({ page: "recipes", kind: row }, true)}
                     >
-                      {slot ? SLOT_NAMES[slot] : "Alles"}
+                      {row ? KIND_NAMES[row] : "Alles"}
                     </button>
                   ))}
                 </div>
@@ -130,7 +130,7 @@ export function Recipes({ kind }: { kind?: Slot }) {
               <p className="empty">
                 {words.length
                   ? `Geen recept gevonden voor “${search.trim()}”.`
-                  : `Er is nog geen recept voor ${SLOT_NAMES[kind!].toLocaleLowerCase("nl")}.`}
+                  : `Er is nog geen recept voor ${KIND_NAMES[kind!].toLocaleLowerCase("nl")}.`}
               </p>
             )}
             {found.length > 0 && (
@@ -230,6 +230,7 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
 
   const count = wanted ?? recipe.servings;
   const family = familyOf(recipe, state.cookbook.recipes);
+  const sauces = state.cookbook.recipes.filter((other) => recipe.sauces?.includes(other.id));
   const usedIn = state.cookbook.recipes.filter((other) =>
     other.ingredients.some((line) => line.part_id === id),
   );
@@ -256,7 +257,7 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
         <p className="meta">
           <span>
             {kindsOf(recipe)
-              .map((slot) => SLOT_NAMES[slot])
+              .map((kind) => KIND_NAMES[kind])
               .join(", ")}
           </span>
           {recipe.minutes && <span>{recipe.minutes} minuten</span>}
@@ -294,6 +295,24 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
           </p>
         )}
         <Ingredients recipe={recipe} cookbook={state.cookbook} factor={count / recipe.servings} />
+
+        {sauces.length > 0 && (
+          <>
+            <h2 className="spaced">Sauzen voor erbij</h2>
+            <div className="chips" role="group" aria-label="Sauzen voor erbij">
+              {sauces.map((sauce) => (
+                <button
+                  key={sauce.id}
+                  type="button"
+                  className="chip"
+                  onClick={() => navigate({ page: "recipe", id: sauce.id, servings: count })}
+                >
+                  {sauce.name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         <div className="chips spaced">
           <button
