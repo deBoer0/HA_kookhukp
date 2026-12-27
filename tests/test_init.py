@@ -105,6 +105,30 @@ async def test_reload_keeps_subscription_and_data(
     assert (await client.receive_json())["event"]["items"][0]["name"] == "Melk"
 
 
+async def test_servings_of_the_household(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+) -> None:
+    """Everybody can set for how many people meals are planned."""
+    hass.config_entries.async_update_entry(entry, options={"remind_at": "19:00:00"})
+    phone_a = await hass_ws_client(hass)
+    phone_b = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await subscribe(phone_a))["settings"][0]["servings"] is None
+    save = {"type": "kookhulp/settings/save", "servings": 0}
+    await phone_b.send_json_auto_id(save)
+    assert not (await phone_b.receive_json())["success"]
+    await phone_b.send_json_auto_id({**save, "servings": 3})
+    result = (await phone_b.receive_json())["result"]
+    assert result["settings"][0]["servings"] == 3
+    assert (await phone_a.receive_json())["event"]["settings"] == result["settings"]
+    assert entry.options == {"remind_at": "19:00:00", "servings": 3}
+    # It is still there after a restart.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await subscribe(phone_b))["settings"][0]["servings"] == 3
+
+
 async def test_recipe_reaches_other_phone(
     hass: HomeAssistant,
     entry: MockConfigEntry,

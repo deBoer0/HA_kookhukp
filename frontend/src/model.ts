@@ -81,6 +81,8 @@ export interface Settings {
   /** Dessert has none: it comes with dinner. */
   meal_times: Record<Exclude<Slot, "dessert">, string>;
   remind_at: string;
+  /** For how many people a meal is planned. Missing before version 0.15.0. */
+  servings?: number | null;
   removed: boolean;
   rev: number;
 }
@@ -206,6 +208,7 @@ export type CookbookRequest =
       base_rev: number;
       weekly: Omit<Weekly, "id" | "listed_on" | "removed" | "rev">;
     }
+  | { type: "kookhulp/settings/save"; servings: number }
   | { type: "kookhulp/planning/set_listed"; date: string; meals: string[]; weekly: string[] }
   | {
       type: `kookhulp/${"recipe" | "product" | "meal" | "weekly"}/set_removed`;

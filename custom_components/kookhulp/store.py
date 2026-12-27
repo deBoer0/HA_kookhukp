@@ -63,6 +63,12 @@ class Store:
         }
 
     @callback
+    def async_set_settings(self, settings: Settings) -> None:
+        """Use other settings, and tell the phones."""
+        self._settings = settings
+        self.async_send_settings()
+
+    @callback
     def async_send_settings(self) -> None:
         """Tell the phones that stayed connected about new settings."""
         self._async_notify({"settings": [self._settings.as_row()]})

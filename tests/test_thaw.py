@@ -184,9 +184,11 @@ async def test_options(
         "dinner": "18:30:00",
         "lunch": "12:30:00",
         "breakfast": "08:00:00",
+        "servings": 4.0,
     }
     await hass.config_entries.options.async_configure(flow["flow_id"], options)
     await hass.async_block_till_done()
+    assert repr(entry.options["servings"]) == "4"
     await at(hass, freezer, meal_day.replace(hour=19, minute=29))
     assert phones == [[], []]
     await at(hass, freezer, meal_day.replace(hour=19, minute=30))

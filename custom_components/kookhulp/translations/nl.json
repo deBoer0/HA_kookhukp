@@ -14,6 +14,7 @@
         "description": "Kies geen telefoon om elke telefoon met de Home Assistant-app een melding te sturen.",
         "data": {
           "phones": "Telefoons voor ontdooimeldingen",
+          "servings": "Aantal porties bij het inplannen",
           "remind_at": "Eerste melding",
           "remind_again_at": "Tweede melding, als niemand bevestigt",
           "dinner": "Avondeten",

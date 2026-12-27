@@ -436,11 +436,13 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
   const [problem, setProblem] = useState<string | null>(null);
 
   const recipe = cookbook.recipes.find((row) => row.id === dish?.recipe_id);
-  // The number of people at the table changes less than the recipe.
+  const household = cookbook.settings[0]?.servings ?? null;
+  // Until that is set: the number of people at the table changes less than the recipe.
   const latest = cookbook.meals
     .filter((row) => row.recipe_id)
     .reduce<Meal | null>((last, row) => (last && last.rev > row.rev ? last : row), null);
-  const portions = count ?? latest?.servings ?? recipe?.servings ?? 2;
+  const usual = household ?? latest?.servings;
+  const portions = count ?? usual ?? recipe?.servings ?? 2;
 
   // Tell right away when something has to come out of the freezer, or cannot in time.
   const draft: Meal | null =
@@ -475,9 +477,9 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
         : suggest(
             cookbook,
             { id, date: day || today(), slot },
-            (row) => count ?? latest?.servings ?? row.servings,
+            (row) => count ?? usual ?? row.servings,
           ),
-    [hasDish, cookbook, id, day, slot, count, latest?.servings],
+    [hasDish, cookbook, id, day, slot, count, usual],
   );
   const [allShown, setAllShown] = useState(false);
   const [otherKinds, setOtherKinds] = useState(false);
@@ -598,6 +600,25 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
     }
   };
 
+  const makeUsual = () => {
+    sync.request({ type: "kookhulp/settings/save", servings: portions }).then(
+      () => showToast({ text: `Een nieuwe maaltijd begint voortaan met ${servings(portions)}.` }),
+      (err: { code: string }) => showToast({ text: requestProblem(err.code) }),
+    );
+  };
+  const servingsField = (
+    <div className="servings">
+      <Stepper value={portions} onChange={setCount} />
+      {household === portions ? (
+        <span className="hint">Jullie standaard</span>
+      ) : (
+        <button type="button" className="text" onClick={makeUsual}>
+          Maak dit de standaard
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="page">
       <Header title={meal ? "Maaltijd wijzigen" : "Maaltijd plannen"} withBack>
@@ -680,7 +701,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
               </div>
             )}
             {dish.recipe_id ? (
-              <Stepper value={portions} onChange={setCount} />
+              servingsField
             ) : (
               <>
                 <h2 className="spaced">Wat gebruik je ervoor?</h2>
@@ -700,9 +721,7 @@ function MealForm({ meal, start, cookbook }: MealFormProps) {
               </>
             )}
             <ChooseSauces dish={recipe} cookbook={cookbook} chosen={sauces} onChange={setSauces} />
-            {!dish.recipe_id && sauces.length > 0 && (
-              <Stepper value={portions} onChange={setCount} />
-            )}
+            {!dish.recipe_id && sauces.length > 0 && servingsField}
             {thaw && (
               <p className={thaw.latest <= new Date() ? "notice warning" : "notice"} role="status">
                 {thaw.latest <= new Date()

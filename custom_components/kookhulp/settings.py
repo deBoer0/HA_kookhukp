@@ -1,4 +1,7 @@
-"""What can be set in Home Assistant under the options of Kookhulp."""
+"""What can be set in Home Assistant under the options of Kookhulp.
+
+The app can change the number of servings too.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -7,6 +10,7 @@ from typing import Any, Self
 from homeassistant.core import HomeAssistant, callback
 
 CONF_PHONES = "phones"
+CONF_SERVINGS = "servings"
 CONF_REMIND_AT = "remind_at"
 CONF_REMIND_AGAIN_AT = "remind_again_at"
 DEFAULT_TIMES = {
@@ -33,6 +37,8 @@ class Settings:
     remind_at: str
     remind_again_at: str
     meal_times: dict[str, str]
+    # For how many people a meal is planned, if somebody has set that.
+    servings: int | None
 
     @classmethod
     def from_options(cls, options: Mapping[str, Any]) -> Self:
@@ -46,6 +52,7 @@ class Settings:
             remind_at=times.pop(CONF_REMIND_AT),
             remind_again_at=times.pop(CONF_REMIND_AGAIN_AT),
             meal_times=times,
+            servings=options.get(CONF_SERVINGS),
         )
 
     @callback
@@ -59,6 +66,7 @@ class Settings:
             "id": "settings",
             "meal_times": self.meal_times,
             "remind_at": self.remind_at,
+            "servings": self.servings,
             "removed": False,
             "rev": 0,
         }
