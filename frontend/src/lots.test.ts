@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { addDays, today } from "./dates";
 import { byId, type Lot, type Meal, type Product, type StockChange } from "./model";
 import {
   applyStockOps,
@@ -10,6 +11,7 @@ import {
   readQuantity,
   toFoundLot,
   toLot,
+  useBy,
 } from "./lots";
 
 const lot = (values: Partial<Lot> = {}): Lot => ({
@@ -180,4 +182,69 @@ test("corrects how much there is", () => {
   expect(changesToTotal(lots, 6)).toEqual([change("b", -4), change("a", -2)]);
   expect(changesToTotal(lots, 14)).toEqual([change("b", 2)]);
   expect(changesToTotal(lots, 12)).toEqual([]);
+});
+
+/** The same steps as in tests/test_stock.py. */
+test("the day of opening belongs to the pack that is open now", () => {
+  const old = addDays(today(), -5);
+  const open = lot({ amount: 600, opened: true, opened_on: old });
+  const openedOn = (start: Lot, ...changes: StockChange[]) =>
+    after(start, ...changes).lots[0]!.opened_on;
+  expect(openedOn(lot(), take(-100))).toBe(today());
+  expect(openedOn(open, take(-100))).toBe(old);
+  // This finishes that pack and opens the next one.
+  expect(openedOn(open, take(-300))).toBe(today());
+  expect(openedOn(open, take(-600), take(300, true))).toBe(old);
+  expect(openedOn(open, take(-250))).toBeNull();
+  expect(openedOn(open, { type: "stock_edit", id: "a", opened_on: null })).toBeNull();
+});
+
+test("the open pack goes to the refrigerator", () => {
+  for (const amount of [600, 700]) {
+    const { lots } = after(lot({ amount, opened: true, opened_on: "2026-12-01" }), {
+      type: "stock_move",
+      id: "a",
+      new_id: "b",
+      amount: amount - 350,
+      place: "fridge",
+      best_before: null,
+    });
+    expect(lots).toMatchObject([
+      { id: "a", amount: 350, opened: false, opened_on: null },
+      { id: "b", amount: amount - 350, opened: true, place: "fridge", opened_on: "2026-12-01" },
+    ]);
+  }
+});
+
+test("leftovers have a name", () => {
+  const { lots } = after(
+    lot(),
+    {
+      type: "stock_add",
+      id: "s",
+      product_id: null,
+      name: "Soep",
+      size: null,
+      amount: 3,
+      place: "fridge",
+    },
+    { type: "stock_change", id: "s", amount: -1 },
+  );
+  expect(lots[1]).toMatchObject({ name: "Soep", amount: 2, opened: false, opened_on: null });
+});
+
+test("until when to use something", () => {
+  const product = { opened_days: 3 } as Product;
+  const open = lot({
+    opened: true,
+    opened_on: "2026-12-20",
+    place: "fridge",
+    best_before: "2026-12-30",
+  });
+  expect(useBy(open, product)).toEqual({ day: "2026-12-23", opened: true });
+  const date = { day: "2026-12-30", opened: false };
+  expect(useBy(open, { opened_days: 0 } as Product)).toEqual(date);
+  expect(useBy({ ...open, place: "freezer" }, product)).toEqual(date);
+  expect(useBy({ ...open, best_before: "2026-12-22" }, product)?.day).toBe("2026-12-22");
+  expect(useBy({ ...open, opened_on: null, best_before: null }, product)).toBeNull();
 });

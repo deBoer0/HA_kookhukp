@@ -19,6 +19,7 @@ const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number 
     reorder: "never",
     minimum: null,
     thaw_hours: null,
+    opened_days: null,
     last_place: null,
     removed: false,
     rev: 1,

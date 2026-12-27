@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Cook } from "./Cook";
+import { Leftover } from "./Leftovers";
 import { EditMeal, MakeList, Planning } from "./Planning";
 import { EditProduct, Products } from "./Products";
 import { PutAway } from "./PutAway";
@@ -125,7 +126,7 @@ function tabOf({ page }: View): "shopping" | "planning" | "stock" | "recipes" {
   if (page === "shopping" || page === "put-away") {
     return "shopping";
   }
-  if (page === "stock" || page === "stock-product") {
+  if (page === "stock" || page === "stock-product" || page === "leftover") {
     return "stock";
   }
   return ["planning", "weekly", "make-list", "edit-meal", "cook"].includes(page) ? "planning" : "recipes";
@@ -141,6 +142,8 @@ function Page({ view }: { view: View }) {
       return <Stock />;
     case "stock-product":
       return <StockProduct key={view.id} id={view.id} />;
+    case "leftover":
+      return <Leftover key={view.id} id={view.id} />;
     case "cook":
       return <Cook key={view.id} id={view.id} />;
     case "recipes":

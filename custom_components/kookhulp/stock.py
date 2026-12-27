@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from .validation import AMOUNT, DAY, ID, IDS
+from .validation import AMOUNT, DAY, ID, IDS, NAME
 
 if TYPE_CHECKING:
     from .database import Database
@@ -53,6 +53,35 @@ CREATE TABLE stock_change (
 );
 """
 
+# From here on something can also be what we cooked ourselves or what is ready to
+# eat. That is no product: it only has a name, and it is counted in servings.
+LEFTOVERS_SCHEMA = """
+ALTER TABLE product ADD COLUMN opened_days INTEGER;
+CREATE TABLE new_stock_lot (
+    id TEXT PRIMARY KEY,
+    product_id TEXT REFERENCES product (id),
+    name TEXT,
+    size REAL,
+    amount REAL,
+    opened INTEGER NOT NULL,
+    opened_on TEXT,
+    place TEXT NOT NULL,
+    best_before TEXT,
+    thawed_on TEXT,
+    added_at REAL NOT NULL,
+    removed_at REAL,
+    rev INTEGER NOT NULL
+);
+INSERT INTO new_stock_lot (id, product_id, size, amount, opened, place, best_before,
+        thawed_on, added_at, removed_at, rev)
+    SELECT id, product_id, size, amount, opened, place, best_before, thawed_on,
+        added_at, removed_at, rev
+    FROM stock_lot ORDER BY rowid;
+DROP TABLE stock_lot;
+ALTER TABLE new_stock_lot RENAME TO stock_lot;
+CREATE INDEX stock_lot_product ON stock_lot (product_id);
+"""
+
 _DAY = vol.Any(None, DAY)
 _DELTA = vol.All(vol.Any(int, float), vol.Range(min=-1e6, max=1e6))
 
@@ -61,7 +90,9 @@ _DELTA = vol.All(vol.Any(int, float), vol.Range(min=-1e6, max=1e6))
 OPS: dict[str, dict[Any, Any]] = {
     "stock_add": {
         vol.Required("id"): ID,
-        vol.Required("product_id"): ID,
+        # Either a product, or the name of leftovers.
+        vol.Required("product_id"): vol.Any(None, ID),
+        vol.Optional("name", default=None): vol.Any(None, NAME),
         vol.Required("size"): vol.Any(None, AMOUNT),
         # Unknown, or not worth counting: there is some.
         vol.Required("amount"): vol.Any(None, AMOUNT),
@@ -81,6 +112,7 @@ OPS: dict[str, dict[Any, Any]] = {
         vol.Required("id"): ID,
         vol.Optional("place"): vol.In(PLACES),
         vol.Optional("best_before"): _DAY,
+        vol.Optional("opened_on"): _DAY,
     },
     # Without an amount, or with all there is, the lot itself moves.
     "stock_move": {
@@ -147,10 +179,10 @@ class Stock:
 
     def _products_of(self, op: dict[str, Any]) -> list[str]:
         if op["type"] == "stock_add":
-            return [op["product_id"]]
+            return [op["product_id"]] if op["product_id"] else []
         lot_ids = op.get("ids") or [take["id"] for take in op.get("takes", [])]
         lots = self.lots(lot_ids or [op["id"]])
-        return list(dict.fromkeys(lot["product_id"] for lot in lots))
+        return list(dict.fromkeys(lot["product_id"] for lot in lots if not lot["name"]))
 
     def _apply(self, op: dict[str, Any], user_id: str | None) -> list[str]:
         if op["type"] == "stock_add":
@@ -169,15 +201,24 @@ class Stock:
         if op["type"] == "stock_change":
             self._change(lot, op["amount"], "stock_change", user_id, op.get("opened"))
         elif op["type"] == "stock_edit":
-            values = {key: op[key] for key in ("place", "best_before") if key in op}
+            values = {
+                key: op[key]
+                for key in ("place", "best_before", "opened_on")
+                if key in op
+            }
             if "place" in values:
-                values |= _moved(lot, values["place"])
+                values = {**_moved(lot, values["place"]), **values}
             self._update(lot["id"], values)
         else:
             return self._move(lot, op, user_id)
         return [lot["id"]]
 
     def _add(self, op: dict[str, Any], user_id: str | None) -> list[str]:
+        if op["product_id"] is None:
+            if op["name"] is not None:
+                self._insert({**op, "size": None, "thawed_on": None})
+                self._log(op["id"], op["amount"], "stock_add", user_id)
+            return [op["id"]]
         exists = self._db.conn.execute(
             "SELECT 1 FROM product WHERE id = ?", (op["product_id"],)
         ).fetchone()
@@ -192,7 +233,7 @@ class Stock:
             )
             if cursor.rowcount == 0:
                 return [op["item_id"]]
-        self._insert({**op, "thawed_on": None})
+        self._insert({**op, "name": None, "thawed_on": None})
         self._log(op["id"], op["amount"], "stock_add", user_id)
         self._db.conn.execute(
             "UPDATE product SET last_place = ?, rev = ? "
@@ -204,16 +245,19 @@ class Stock:
         return [op["id"], *([op["item_id"]] if op["item_id"] else [])]
 
     def _insert(self, lot: dict[str, Any]) -> None:
+        opened = lot["opened"] or _is_partial(lot["amount"], lot["size"])
         self._db.conn.execute(
-            "INSERT INTO stock_lot (id, product_id, size, amount, opened, place, "
-            "best_before, thawed_on, added_at, rev) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            "INSERT INTO stock_lot (id, product_id, name, size, amount, opened, "
+            "opened_on, place, best_before, thawed_on, added_at, rev) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
             (
                 lot["id"],
                 lot["product_id"],
+                lot["name"],
                 lot["size"],
                 lot["amount"],
-                lot["opened"] or _is_partial(lot["amount"], lot["size"]),
+                opened,
+                (lot.get("opened_on") or _today()) if opened else None,
                 lot["place"],
                 lot["best_before"],
                 lot["thawed_on"],
@@ -235,11 +279,13 @@ class Stock:
         left = max(0.0, round(lot["amount"] + delta, 3))
         if opened is None:
             opened = _is_open(lot, left, delta)
+        opened = opened or _is_partial(left, lot["size"])
         self._update(
             lot["id"],
             {
                 "amount": left,
-                "opened": opened or _is_partial(left, lot["size"]),
+                "opened": opened,
+                "opened_on": _opened_on(lot, left, opened),
                 "removed_at": None if left > 0 else time.time(),
             },
         )
@@ -258,7 +304,10 @@ class Stock:
             self._update(lot["id"], values)
             return [lot["id"]]
         self._change(lot, -amount, "stock_move", user_id)
-        part = {**lot, **values, "id": op["new_id"], "amount": amount, "opened": False}
+        left = self.lot(lot["id"])
+        # If all that stays is closed, the open pack is the one that moved.
+        opened = lot["opened"] and left is not None and not left["opened"]
+        part = {**lot, **values, "id": op["new_id"], "amount": amount, "opened": opened}
         self._insert(part)
         self._log(op["new_id"], amount, "stock_move", user_id)
         return [lot["id"], op["new_id"]]
@@ -395,12 +444,35 @@ def _is_open(lot: dict[str, Any], left: float, delta: float) -> bool:
     )
 
 
+def _today() -> str:
+    return date.today().isoformat()
+
+
+def _opened_on(lot: dict[str, Any], left: float, opened: bool) -> str | None:
+    """Return since when a pack is open after a change."""
+    day: str | None = lot["opened_on"]
+    # What is used up keeps its day, for when someone undoes that.
+    if left == 0 or (lot["amount"] == 0 and opened and day):
+        return day
+    if not opened:
+        return None
+    if lot["opened"] and (
+        lot["size"] is None
+        or closed_packs({**lot, "amount": left, "opened": True}) >= closed_packs(lot)
+    ):
+        return day
+    # The next pack was opened.
+    return _today()
+
+
 def _moved(lot: dict[str, Any], place: str) -> dict[str, Any]:
     """Return what else changes when a lot goes to another place."""
     if lot["place"] == place:
         return {}
     if lot["place"] == "freezer":
-        return {"thawed_on": date.today().isoformat()}
+        # In the freezer the days did not count.
+        opened = {"opened_on": _today()} if lot["opened"] else {}
+        return {"thawed_on": _today(), **opened}
     return {"thawed_on": None} if place == "freezer" else {}
 
 
@@ -424,9 +496,11 @@ def _lot(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
         "product_id": row["product_id"],
+        "name": row["name"],
         "size": row["size"],
         "amount": row["amount"],
         "opened": bool(row["opened"]),
+        "opened_on": row["opened_on"],
         "place": row["place"],
         "best_before": row["best_before"],
         "thawed_on": row["thawed_on"],

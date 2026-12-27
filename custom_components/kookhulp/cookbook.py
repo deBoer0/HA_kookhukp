@@ -184,6 +184,8 @@ _PRODUCT_FIELDS = {
     vol.Optional("thaw_hours"): vol.Any(
         None, vol.All(vol.Any(int, float), vol.Range(min=0, max=240))
     ),
+    # How long it stays good once it is open. 0 is for when that does not matter.
+    vol.Optional("opened_days"): vol.Any(None, vol.All(int, vol.Range(min=0, max=365))),
 }
 _OPTIONAL_COLUMNS = (
     "teaspoon",
@@ -192,6 +194,7 @@ _OPTIONAL_COLUMNS = (
     "reorder",
     "minimum",
     "thaw_hours",
+    "opened_days",
 )
 NEW_PRODUCTS = vol.All(
     [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
@@ -676,6 +679,7 @@ class Cookbook:
             "reorder": row["reorder"],
             "minimum": row["minimum"],
             "thaw_hours": row["thaw_hours"],
+            "opened_days": row["opened_days"],
             "aliases": [alias["name"] for alias in aliases],
             "substitutes": [other["substitute_id"] for other in substitutes],
             "removed": row["removed_at"] is not None,

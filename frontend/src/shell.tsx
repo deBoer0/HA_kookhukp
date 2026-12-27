@@ -10,7 +10,7 @@ export type View =
   | { page: "recipes"; kind?: Slot }
   | { page: "recipe"; id: string; servings?: number }
   /** For cook this is the meal. */
-  | { page: "stock-product" | "cook"; id: string }
+  | { page: "stock-product" | "leftover" | "cook"; id: string }
   /** Without an id this is for a new one. The rest is what was filled in already. */
   | ({ page: "edit-meal"; id?: string } & MealStart)
   | { page: "edit-product"; id?: string }

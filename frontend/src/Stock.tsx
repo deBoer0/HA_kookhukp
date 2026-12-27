@@ -2,7 +2,8 @@ import { useState } from "react";
 import { formatPacks, formatSize, formatStock, parseSize, type Purchase } from "./amounts";
 import { addDays, shortDay, today } from "./dates";
 import { Field } from "./fields";
-import { type CookbookRows, type Lot, newId, type Place, type Product } from "./model";
+import { byId, type CookbookRows, type Lot, newId, type Place, type Product } from "./model";
+import { AddLeftover, formatServings } from "./Leftovers";
 import { AddPurchase, EditPurchase, ensureProduct } from "./purchase";
 import { requestProblem } from "./Recipes";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
@@ -15,22 +16,91 @@ import {
   placeName,
   PLACES,
   toFoundLot,
+  useBy,
 } from "./lots";
-import { ThawTime } from "./thaw";
+import { OpenedDays, ThawTime } from "./thaw";
+
+type UseBy = NonNullable<ReturnType<typeof useBy>>;
 
 /** From when on we point at the date. */
 const isUrgent = (day: string) => day <= addDays(today(), 2);
 
-export function bestBefore(day: string): string {
+function describeDay({ day, opened }: UseBy): string {
+  const start = opened ? "aangebroken, " : "";
   if (day < today()) {
-    return `over datum sinds ${shortDay(day)}`;
+    return `${start}over datum sinds ${shortDay(day)}`;
   }
-  return day === today() ? "houdbaar tot vandaag" : `houdbaar tot ${shortDay(day)}`;
+  const until = opened ? "goed tot" : "houdbaar tot";
+  return `${start}${until} ${day === today() ? "vandaag" : shortDay(day)}`;
+}
+
+const byDay = (a: UseBy, b: UseBy) => a.day.localeCompare(b.day);
+
+function DayText({ until }: { until: UseBy }) {
+  return (
+    <span className={isUrgent(until.day) ? "person urgent" : "person"}>{describeDay(until)}</span>
+  );
+}
+
+/** What has to be used first, so that nothing has to be thrown away. */
+function UseFirst({ cookbook }: { cookbook: CookbookRows }) {
+  const { navigate } = useShell();
+  const [all, setAll] = useState(false);
+  const products = byId(cookbook.products);
+  const dated = cookbook.stock
+    .flatMap((lot) => {
+      const product = lot.product_id ? products.get(lot.product_id) : undefined;
+      const until = useBy(lot, product);
+      return until ? [{ lot, product, until }] : [];
+    })
+    .sort((a, b) => byDay(a.until, b.until));
+  const soon = dated.filter(({ until }) => until.day <= addDays(today(), 7));
+  if (dated.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-label="Eerst opmaken">
+      <h2 className="spaced">Eerst opmaken</h2>
+      {!all && soon.length === 0 && <p className="hint">Deze week hoeft er niets op.</p>}
+      <ul>
+        {(all ? dated : soon).map(({ lot, product, until }) => (
+          <li key={lot.id}>
+            <button
+              type="button"
+              className="toggle link"
+              onClick={() =>
+                navigate(
+                  product
+                    ? { page: "stock-product", id: product.id }
+                    : { page: "leftover", id: lot.id },
+                )
+              }
+            >
+              <span className="label">
+                <span className="product">{product?.name ?? lot.name}</span>
+                <DayText until={until} />
+              </span>
+              <span className="amount">
+                {product ? formatTotal([lot], product) : formatServings(lot)}
+              </span>
+              <Icon path={icons.next} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {dated.length > soon.length && (
+        <button type="button" className="text" onClick={() => setAll(!all)}>
+          {all ? "Alleen deze week" : `Alle datums (${dated.length})`}
+        </button>
+      )}
+    </section>
+  );
 }
 
 export function Stock() {
   const { state, sync, showToast } = useShell();
   const [adding, setAdding] = useState(false);
+  const [addingLeftover, setAddingLeftover] = useState(false);
   const [search, setSearch] = useState("");
   const [place, setPlace] = useState<Place | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -70,6 +140,12 @@ export function Stock() {
     .map(([value, label]) => ({
       place: value,
       label,
+      leftovers: (cookbook?.stock ?? []).filter(
+        (lot) =>
+          lot.product_id === null &&
+          lot.place === value &&
+          lot.name?.toLocaleLowerCase("nl").includes(typed),
+      ),
       rows: products.flatMap((product) => {
         const lots = cookbook!.stock.filter(
           (lot) => lot.product_id === product.id && lot.place === value,
@@ -77,7 +153,7 @@ export function Stock() {
         return lots.length ? [{ product, lots }] : [];
       }),
     }))
-    .filter(({ rows }) => rows.length > 0);
+    .filter(({ rows, leftovers }) => rows.length + leftovers.length > 0);
 
   return (
     <>
@@ -136,6 +212,15 @@ export function Stock() {
                 Klaar met toevoegen
               </button>
             )}
+            {!adding &&
+              (addingLeftover ? (
+                <AddLeftover onDone={() => setAddingLeftover(false)} />
+              ) : (
+                <button type="button" className="text" onClick={() => setAddingLeftover(true)}>
+                  Restje of kant-en-klaar noteren
+                </button>
+              ))}
+            {!adding && !place && !typed && <UseFirst cookbook={cookbook} />}
             {groups.length === 0 && (
               <p className="empty">
                 {cookbook.stock.length > 0
@@ -147,6 +232,9 @@ export function Stock() {
               <section key={group.place} aria-label={group.label}>
                 <h2 className="spaced">{group.label}</h2>
                 <ul>
+                  {group.leftovers.map((lot) => (
+                    <LeftoverRow key={lot.id} lot={lot} />
+                  ))}
                   {group.rows.map(({ product, lots }) => (
                     <StockRow key={product.id} product={product} lots={lots} />
                   ))}
@@ -160,9 +248,30 @@ export function Stock() {
   );
 }
 
+function LeftoverRow({ lot }: { lot: Lot }) {
+  const { navigate } = useShell();
+  const until = useBy(lot);
+  return (
+    <li>
+      <button
+        type="button"
+        className="toggle link"
+        onClick={() => navigate({ page: "leftover", id: lot.id })}
+      >
+        <span className="label">
+          <span className="product">{lot.name}</span>
+          {until && <DayText until={until} />}
+        </span>
+        <span className="amount">{formatServings(lot)}</span>
+        <Icon path={icons.next} />
+      </button>
+    </li>
+  );
+}
+
 function StockRow({ product, lots }: { product: Product; lots: Lot[] }) {
   const { navigate } = useShell();
-  const dates = lots.flatMap((lot) => lot.best_before ?? []).sort();
+  const until = lots.flatMap((lot) => useBy(lot, product) ?? []).sort(byDay)[0];
   const thawed = lots.flatMap((lot) => lot.thawed_on ?? []).sort()[0];
   const details = [describePacks(lots), thawed && `ontdooid op ${shortDay(thawed)}`].filter(
     Boolean,
@@ -177,11 +286,7 @@ function StockRow({ product, lots }: { product: Product; lots: Lot[] }) {
         <span className="label">
           <span className="product">{product.name}</span>
           {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
-          {dates[0] && (
-            <span className={isUrgent(dates[0]) ? "person urgent" : "person"}>
-              {bestBefore(dates[0])}
-            </span>
-          )}
+          {until && <DayText until={until} />}
         </span>
         <span className="amount">{formatTotal(lots, product)}</span>
         <Icon path={icons.next} />
@@ -255,6 +360,10 @@ function ProductStock({ product, cookbook }: { product: Product; cookbook: Cookb
         {product.thaw_hours === null && lots.some((lot) => lot.place === "freezer") && (
           <ThawTime product={product} />
         )}
+        {product.opened_days === null &&
+          lots.some((lot) => lot.opened && lot.place === "fridge") && (
+            <OpenedDays product={product} />
+          )}
         {lots.map((lot) => (
           <LotCard key={lot.id} lot={lot} product={product} />
         ))}
@@ -311,6 +420,7 @@ const LEVELS: [string, number][] = [
 function LotCard({ lot, product }: { lot: Lot; product: Product }) {
   const { sync, showToast } = useShell();
   const [filling, setFilling] = useState(false);
+  const until = useBy(lot, product);
   const counted = packs(lot);
   const { size, amount } = lot;
 
@@ -461,6 +571,48 @@ function LotCard({ lot, product }: { lot: Lot; product: Product }) {
         >
           Eén verpakking naar de koelkast
         </button>
+      )}
+      {lot.opened && lot.place === "pantry" && counted && counted.closed > 0 && (
+        <button
+          type="button"
+          className="text"
+          onClick={() =>
+            sync.change({
+              type: "stock_move",
+              id: lot.id,
+              new_id: newId(),
+              amount: counted.rest,
+              place: "fridge",
+              best_before: lot.best_before,
+            })
+          }
+        >
+          Open verpakking naar de koelkast
+        </button>
+      )}
+      {lot.opened && (
+        <Field label="Aangebroken op">
+          {(field) => (
+            <input
+              id={field}
+              type="date"
+              value={lot.opened_on ?? ""}
+              max={today()}
+              onChange={(event) =>
+                sync.change({
+                  type: "stock_edit",
+                  id: lot.id,
+                  opened_on: event.target.value || null,
+                })
+              }
+            />
+          )}
+        </Field>
+      )}
+      {until?.opened && (
+        <p className={isUrgent(until.day) ? "hint urgent" : "hint"}>
+          {describeDay(until).replace(/^aangebroken, /, "Na openen ")}
+        </p>
       )}
       {lot.thawed_on && <p className="hint">Ontdooid op {shortDay(lot.thawed_on)}</p>}
 
