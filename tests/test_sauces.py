@@ -56,7 +56,10 @@ def test_update_moves_sauces(tmp_path: Path) -> None:
         ("choco", "Chocoladesaus", ["dessert"]),
     ):
         database.cookbook.save_recipe(recipe(key, name=name, kinds=kinds), None)
-    database.conn.execute("PRAGMA user_version = 10")
+    database.conn.executescript(
+        "ALTER TABLE recipe DROP COLUMN sauces;"
+        "ALTER TABLE meal DROP COLUMN sauces; PRAGMA user_version = 10;"
+    )
     database.close()
     database.open()
     kinds = {row["id"]: row["kinds"] for row in database.cookbook.read()["recipes"]}

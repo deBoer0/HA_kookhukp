@@ -103,6 +103,8 @@ export interface Recipe {
   variant_of?: string | null;
   /** What it is for. Missing in what a phone kept from before version 0.11.0. */
   kinds?: Kind[];
+  /** Ids of sauces to choose from when it is planned. Missing before version 0.14.0. */
+  sauces?: string[];
   servings: number;
   minutes: number | null;
   method: string;
@@ -133,6 +135,11 @@ export interface Meal {
    * version 0.9.0.
    */
   ingredients?: Ingredient[];
+  /**
+   * Ids of recipes that go with it, for as many people. Missing in what a phone kept
+   * from before version 0.14.0.
+   */
+  sauces?: string[];
   /** Whether its products went to the shopping list. */
   listed: boolean;
   cooked: boolean;

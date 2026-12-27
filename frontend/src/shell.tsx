@@ -20,6 +20,7 @@ export type View =
 export interface MealStart {
   date?: string;
   slot?: Slot;
+  sauces?: string[];
   servings?: number;
   recipe?: string;
   /** The id of a variant that is being made; if that is saved, it is the choice. */

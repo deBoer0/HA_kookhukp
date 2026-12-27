@@ -178,7 +178,7 @@ class Database:
             planning.INGREDIENTS_SCHEMA,
             cookbook.KINDS_SCHEMA,
             stock.LEFTOVERS_SCHEMA,
-            cookbook.SAUCES_SCHEMA,
+            cookbook.SAUCES_SCHEMA + planning.MEAL_SAUCES_SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(

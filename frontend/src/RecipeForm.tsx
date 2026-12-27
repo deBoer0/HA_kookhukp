@@ -25,6 +25,7 @@ import {
 import { contains } from "./parts";
 import { requestProblem } from "./Recipes";
 import { Header, NoData, useShell } from "./shell";
+import { LinkSauces, saucesFor } from "./Sauces";
 import { mainIdOf } from "./variants";
 
 /** Kept on the phone while typing, so an interruption costs nothing. */
@@ -35,6 +36,8 @@ interface Draft {
   variant_of?: string | null;
   /** Missing in a draft from before version 0.11.0. */
   kinds?: Kind[];
+  /** Missing in a draft from before version 0.14.0. */
+  sauces?: string[];
   name: string;
   servings: string;
   minutes: string;
@@ -50,6 +53,7 @@ function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows, kind?: K
     id: recipe?.id ?? newId(),
     base_rev: recipe?.rev ?? 0,
     variant_of: recipe?.variant_of ?? null,
+    sauces: recipe?.sauces ?? [],
     kinds: recipe ? kindsOf(recipe) : [kind ?? "dinner"],
     name: recipe?.name ?? "",
     servings: String(recipe?.servings ?? 4),
@@ -81,7 +85,7 @@ const wholeNumber = (text: string, max: number) => {
 };
 
 /** Returns the message for the server, or what is wrong. */
-function toRequest(draft: Draft, known: Known): CookbookRequest | string {
+function toRequest(draft: Draft, known: Known, sauces: Recipe[]): CookbookRequest | string {
   if (!draft.name.trim()) {
     return "Geef het recept een naam.";
   }
@@ -110,6 +114,10 @@ function toRequest(draft: Draft, known: Known): CookbookRequest | string {
       name: draft.name.trim(),
       variant_of: draft.variant_of ?? null,
       kinds,
+      // Not one that was removed in the meantime.
+      sauces: kinds.includes("sauce")
+        ? []
+        : (draft.sauces ?? []).filter((id) => sauces.some((row) => row.id === id)),
       servings,
       minutes,
       method: draft.method.trim(),
@@ -211,6 +219,7 @@ function RecipeForm(props: RecipeFormProps) {
 
   const recipes = byId(cookbook.recipes);
   const main = recipes.get(draft.variant_of ?? "");
+  const sauces = saucesFor(recipes.get(draft.id), cookbook.recipes);
   const known: Known = {
     products: cookbook.products,
     recipes: cookbook.recipes.filter((recipe) => !contains(recipe, draft.id, recipes)),
@@ -237,7 +246,7 @@ function RecipeForm(props: RecipeFormProps) {
       adding: emptyLine(),
       ...(asNew && { id: newId(), base_rev: 0 }),
     };
-    const request = toRequest(complete, known);
+    const request = toRequest(complete, known, sauces);
     if (typeof request === "string") {
       setProblem(request);
       return;
@@ -399,6 +408,14 @@ function RecipeForm(props: RecipeFormProps) {
           known={known}
           onChange={change}
         />
+
+        {sauces.length > 0 && !draft.kinds?.includes("sauce") && (
+          <LinkSauces
+            sauces={sauces}
+            chosen={draft.sauces ?? []}
+            onChange={(chosen) => change({ sauces: chosen })}
+          />
+        )}
 
         <Field label="Bereiding" hint="Begin elke stap op een nieuwe regel.">
           {(id) => (

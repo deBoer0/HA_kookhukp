@@ -230,6 +230,7 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
 
   const count = wanted ?? recipe.servings;
   const family = familyOf(recipe, state.cookbook.recipes);
+  const sauces = state.cookbook.recipes.filter((other) => recipe.sauces?.includes(other.id));
   const usedIn = state.cookbook.recipes.filter((other) =>
     other.ingredients.some((line) => line.part_id === id),
   );
@@ -294,6 +295,24 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
           </p>
         )}
         <Ingredients recipe={recipe} cookbook={state.cookbook} factor={count / recipe.servings} />
+
+        {sauces.length > 0 && (
+          <>
+            <h2 className="spaced">Sauzen voor erbij</h2>
+            <div className="chips" role="group" aria-label="Sauzen voor erbij">
+              {sauces.map((sauce) => (
+                <button
+                  key={sauce.id}
+                  type="button"
+                  className="chip"
+                  onClick={() => navigate({ page: "recipe", id: sauce.id, servings: count })}
+                >
+                  {sauce.name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         <div className="chips spaced">
           <button

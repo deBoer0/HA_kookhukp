@@ -105,6 +105,24 @@ def _ingredients(
             )
 
 
+def _ingredients_of(
+    meal: dict[str, Any], recipes: dict[str, dict[str, Any]]
+) -> Iterator[tuple[dict[str, Any], float, bool]]:
+    """Yield what a meal needs, also for the sauces that go with it."""
+    # Without a recipe the meal has its own ingredients, if any.
+    if recipe := recipes.get(meal["recipe_id"]):
+        yield from _ingredients(recipe, meal["servings"] / recipe["servings"], recipes)
+    else:
+        yield from _ingredients(
+            {"ingredients": meal.get("ingredients", [])}, 1, recipes
+        )
+    for sauce_id in meal.get("sauces", []):
+        if sauce := recipes.get(sauce_id):
+            yield from _ingredients(
+                sauce, meal["servings"] / sauce["servings"], recipes
+            )
+
+
 def allocate(
     meals: Rows, recipes: Rows, products: Rows, lots: Rows
 ) -> dict[str, list[dict[str, Any]]]:
@@ -122,14 +140,7 @@ def allocate(
         meals, key=lambda meal: (meal["date"], SLOTS.index(meal["slot"]), meal["id"])
     ):
         lines = result.setdefault(meal["id"], [])
-        # Without a recipe the meal has its own ingredients, if any.
-        recipe = recipes_by_id.get(meal["recipe_id"])
-        servings = meal["servings"] / recipe["servings"] if recipe else 1
-        for ingredient, factor, optional in _ingredients(
-            recipe or {"ingredients": meal.get("ingredients", [])},
-            servings,
-            recipes_by_id,
-        ):
+        for ingredient, factor, optional in _ingredients_of(meal, recipes_by_id):
             product = products_by_id.get(ingredient["product_id"])
             if product is None:
                 continue

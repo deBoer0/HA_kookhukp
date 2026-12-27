@@ -1578,5 +1578,184 @@
     ]
    }
   ]
+ },
+ {
+  "name": "sauces are made for as many people as the meal",
+  "now": "2026-12-24T12:00",
+  "products": [
+   {
+    "id": "biet",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "kaas",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   },
+   {
+    "id": "room",
+    "unit": "g",
+    "units": [],
+    "last_size": null,
+    "substitutes": [],
+    "thaw_hours": null
+   }
+  ],
+  "lots": [
+   {
+    "id": "b",
+    "product_id": "biet",
+    "size": null,
+    "amount": 1000,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "k",
+    "product_id": "kaas",
+    "size": null,
+    "amount": 150,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "stoof",
+    "servings": 4,
+    "ingredients": [
+     {
+      "product_id": "biet",
+      "amount": 500,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   },
+   {
+    "id": "kaassaus",
+    "servings": 2,
+    "ingredients": [
+     {
+      "product_id": "kaas",
+      "amount": 50,
+      "unit": "g",
+      "optional": false
+     },
+     {
+      "product_id": "room",
+      "amount": 100,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-25",
+    "slot": "dinner",
+    "recipe_id": "stoof",
+    "name": "1",
+    "servings": 4,
+    "sauces": [
+     "kaassaus",
+     "weg"
+    ],
+    "cooked": false
+   },
+   {
+    "id": "2",
+    "date": "2026-12-26",
+    "slot": "dinner",
+    "recipe_id": null,
+    "name": "2",
+    "servings": 4,
+    "sauces": [
+     "kaassaus"
+    ],
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 500,
+     "missing": 0,
+     "takes": [
+      [
+       "b",
+       500
+      ]
+     ]
+    },
+    {
+     "needed": 100,
+     "missing": 0,
+     "takes": [
+      [
+       "k",
+       100
+      ]
+     ]
+    },
+    {
+     "needed": 200,
+     "missing": 200,
+     "takes": []
+    }
+   ],
+   "2": [
+    {
+     "needed": 100,
+     "missing": 50,
+     "takes": [
+      [
+       "k",
+       50
+      ]
+     ]
+    },
+    {
+     "needed": 200,
+     "missing": 200,
+     "takes": []
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-24T18:00",
+    "parts": [
+     [
+      "k",
+      null
+     ]
+    ]
+   },
+   {
+    "meal": "2",
+    "latest": "2026-12-25T18:00",
+    "parts": [
+     [
+      "k",
+      null
+     ]
+    ]
+   }
+  ]
  }
 ]

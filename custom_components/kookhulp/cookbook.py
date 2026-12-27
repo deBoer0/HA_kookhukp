@@ -148,9 +148,11 @@ ALTER TABLE recipe ADD COLUMN kinds TEXT NOT NULL DEFAULT '["dinner"]';
 """
 
 # A sauce is not a meal by itself. Until now it could only be for dinner. Whoever
-# chose something else did so on purpose.
+# chose something else did so on purpose. The sauces of a recipe, as a JSON list of
+# ids, are what to choose from when it is planned.
 SAUCES_SCHEMA = """
 UPDATE recipe SET kinds = '["sauce"]' WHERE kinds = '["dinner"]' AND is_sauce(name);
+ALTER TABLE recipe ADD COLUMN sauces TEXT NOT NULL DEFAULT '[]';
 """
 
 # What a recipe is for: a meal, or a sauce to go with one.
@@ -240,6 +242,7 @@ SAVE_RECIPE = {
             vol.Length(min=1),
             lambda kinds: [kind for kind in KINDS if kind in kinds],
         ),
+        vol.Optional("sauces"): vol.All([ID], vol.Length(max=50), vol.Unique()),
         vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
         vol.Required("minutes"): vol.Any(None, vol.All(int, vol.Range(1, 10000))),
         vol.Required("method"): vol.All(str, vol.Strip, vol.Length(max=20000)),
@@ -626,6 +629,13 @@ class Cookbook:
                 "UPDATE recipe SET kinds = ? WHERE id = ?",
                 (json.dumps(recipe["kinds"]), recipe_id),
             )
+        if "sauces" in recipe:
+            for sauce_id in recipe["sauces"]:
+                existing(self._recipe(sauce_id))
+            conn.execute(
+                "UPDATE recipe SET sauces = ? WHERE id = ?",
+                (json.dumps(recipe["sauces"]), recipe_id),
+            )
         conn.execute("DELETE FROM recipe_ingredient WHERE recipe_id = ?", (recipe_id,))
         conn.executemany(
             "INSERT INTO recipe_ingredient VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -710,6 +720,7 @@ class Cookbook:
             "name": row["name"],
             "variant_of": row["variant_of"],
             "kinds": json.loads(row["kinds"]),
+            "sauces": json.loads(row["sauces"]),
             "servings": row["servings"],
             "minutes": row["minutes"],
             "method": row["method"],

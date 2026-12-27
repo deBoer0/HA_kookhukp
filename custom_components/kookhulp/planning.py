@@ -65,6 +65,12 @@ INGREDIENTS_SCHEMA = """
 ALTER TABLE meal ADD COLUMN ingredients TEXT NOT NULL DEFAULT '[]';
 """
 
+# Recipes that go with the meal, as a JSON list of ids. They are made for as many
+# people as the meal.
+MEAL_SAUCES_SCHEMA = """
+ALTER TABLE meal ADD COLUMN sauces TEXT NOT NULL DEFAULT '[]';
+"""
+
 # How long a phone still gets meals that are over.
 _KEEP = timedelta(days=35)
 
@@ -92,6 +98,8 @@ SAVE_MEAL = {
             ],
             vol.Length(max=100),
         ),
+        # An older app does not send this either.
+        vol.Optional("sauces"): vol.All([ID], vol.Length(max=10), vol.Unique()),
     },
     # Products of the meal that did not exist yet.
     vol.Optional("new_products", default=list): NEW_PRODUCTS,
@@ -150,6 +158,10 @@ class Planning:
                 return {"meals": [existing(current)]}
             if meal["recipe_id"] is not None:
                 self._check_exists("recipe", meal["recipe_id"])
+            sauces = meal.get("sauces", current["sauces"] if current else [])
+            if current is None or sauces != current["sauces"]:
+                for sauce_id in sauces:
+                    self._check_exists("recipe", sauce_id)
             ingredients = meal.get(
                 "ingredients", current["ingredients"] if current else []
             )
@@ -157,17 +169,20 @@ class Planning:
             products = self._db.cookbook.add_products(missing, product_ids)
             # Another recipe needs other products, so those are not on the list.
             same_recipe = current and current["recipe_id"] == meal["recipe_id"]
-            same_products = same_recipe and set(product_ids) == {
-                line["product_id"] for line in current["ingredients"]
-            }
+            same_products = (
+                same_recipe
+                and set(product_ids)
+                == {line["product_id"] for line in current["ingredients"]}
+                and set(sauces) == set(current["sauces"])
+            )
             self._db.conn.execute(
                 "INSERT INTO meal "
-                "(id, date, slot, recipe_id, name, servings, ingredients, added_by, "
-                "rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "(id, date, slot, recipe_id, name, servings, ingredients, sauces, "
+                "added_by, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO UPDATE SET date = excluded.date, "
                 "slot = excluded.slot, recipe_id = excluded.recipe_id, "
                 "name = excluded.name, servings = excluded.servings, "
-                "ingredients = excluded.ingredients, "
+                "ingredients = excluded.ingredients, sauces = excluded.sauces, "
                 "listed_at = CASE WHEN ? THEN listed_at END, "
                 "cooked_at = CASE WHEN ? THEN cooked_at END, rev = excluded.rev",
                 (
@@ -178,6 +193,7 @@ class Planning:
                     meal["name"],
                     meal["servings"],
                     json.dumps(ingredients),
+                    json.dumps(sauces),
                     user_id,
                     self._db.next_rev(),
                     bool(same_products),
@@ -320,6 +336,7 @@ def _meal(row: sqlite3.Row) -> dict[str, Any]:
         "name": row["name"],
         "servings": row["servings"],
         "ingredients": json.loads(row["ingredients"]),
+        "sauces": json.loads(row["sauces"]),
         "listed": row["listed_at"] is not None,
         "cooked": row["cooked_at"] is not None,
         "removed": row["removed_at"] is not None,

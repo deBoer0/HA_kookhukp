@@ -5,7 +5,7 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Wijzigingen verschijnen direct op de andere telefoon.
 - Zonder bereik kun je de lijst openen, aanvullen en afvinken. De telefoon verstuurt dat zodra er weer verbinding is en de app openstaat.
 - Recepten reken je om naar een ander aantal porties. Recepten en planning kun je zonder bereik lezen; opslaan heeft verbinding nodig, zodat er geen twee versies van een recept ontstaan.
-- Een recept is voor ontbijt, lunch, avondeten of dessert, of voor meer dan een daarvan. Een saus is een eigen soort en staat daardoor niet tussen de maaltijden. De receptenlijst is daarop te filteren, en bij het inplannen staan de recepten die bij de maaltijd passen.
+- Een recept is voor ontbijt, lunch, avondeten of dessert, of voor meer dan een daarvan. Een saus is een eigen soort en staat daardoor niet tussen de maaltijden. Bij een recept geef je aan welke sauzen erbij passen. Bij het inplannen kies je daaruit, of een andere, voor evenveel personen; die tellen mee voor de boodschappen, de voorraad en het ontdooien. De receptenlijst is daarop te filteren, en bij het inplannen staan de recepten die bij de maaltijd passen.
 - Maak je een recept altijd net anders, maak er dan een variant van. Die hoort bij het hoofdrecept en is bij het inplannen te kiezen.
 - Een recept kan een ingrediënt van een ander recept zijn, zoals pastasaus in pasta bolognese. Voor de boodschappen en de voorraad telt de app dan de ingrediënten van beide.
 - Kruiden meet je in een recept met tl of el en koop je in grammen. De app rekent dat om met het gewicht van een theelepel, dat je per product kunt aanpassen.
