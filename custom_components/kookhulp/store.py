@@ -59,6 +59,7 @@ class Store:
             **self._database.cookbook.read(),
             **self._database.planning.read(),
             "stock": self._database.stock.read(),
+            **self._database.shops.read(),
             "settings": [self._settings.as_row()],
         }
 

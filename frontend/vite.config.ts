@@ -31,12 +31,13 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
+      strategies: "injectManifest",
+      srcDir: "src",
+      filename: "sw.ts",
+      injectManifest: {
         // The panel only runs inside Home Assistant, which needs a connection.
         globPatterns: ["**/*.{html,js,css,png}"],
         globIgnores: ["panel.js"],
-        navigateFallback: "/kookhulp-app/index.html",
-        inlineWorkboxRuntime: true,
       },
     }),
   ],

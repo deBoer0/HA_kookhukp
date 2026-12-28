@@ -15,14 +15,14 @@ from uuid import uuid4
 
 import voluptuous as vol
 
-from . import cookbook, planning, stock
+from . import cookbook, planning, shops, stock
 from .sauces import is_sauce
 from .spoons import teaspoon_of
 from .validation import ID, IDS, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -84,6 +84,15 @@ _OPS = {
         },
     ),
     "check": _op("check", {vol.Required("id"): ID, vol.Required("checked"): bool}),
+    # Where it is bought, from now on. Null: nowhere in particular.
+    "shop": _op(
+        "shop",
+        {
+            vol.Required("id"): ID,
+            vol.Optional("product_id", default=None): vol.Any(None, ID),
+            vol.Required("shop_id"): vol.Any(None, ID),
+        },
+    ),
     "remove": _op("remove", {vol.Required("ids"): IDS}),
     "restore": _op("restore", {vol.Required("ids"): IDS}),
     **{op_type: _op(op_type, fields) for op_type, fields in stock.OPS.items()},
@@ -101,6 +110,7 @@ class Database:
         self.cookbook = cookbook.Cookbook(self)
         self.planning = planning.Planning(self)
         self.stock = stock.Stock(self)
+        self.shops = shops.Shops(self)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -180,6 +190,7 @@ class Database:
             stock.LEFTOVERS_SCHEMA,
             cookbook.SAUCES_SCHEMA + planning.MEAL_SAUCES_SCHEMA,
             planning.LEFTOVER_SCHEMA,
+            shops.SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(
@@ -296,11 +307,16 @@ class Database:
                 op = {**op, "product_id": None, "count": None, "size": None}
             elif op["size"] is not None:
                 self.cookbook.remember_size(op["product_id"], op["size"])
+        if op["type"] == "shop":
+            self.shops.choose(op)
+            return
         if op["type"] == "add":
+            shop_id = None if op["product_id"] else self.shops.last_of(op["name"])
             self.conn.execute(
                 "INSERT INTO shopping_item "
-                "(id, name, quantity, product_id, count, size, added_by, added_at, "
-                "rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                "(id, name, quantity, product_id, count, size, shop_id, added_by, "
+                "added_at, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT DO NOTHING",
                 (
                     item_id,
                     op["name"],
@@ -308,6 +324,7 @@ class Database:
                     op["product_id"],
                     op["count"],
                     op["size"],
+                    shop_id,
                     user_id,
                     now,
                     self.next_rev(),
@@ -367,6 +384,7 @@ def _item(row: sqlite3.Row) -> dict[str, Any]:
         "product_id": row["product_id"],
         "count": row["count"],
         "size": row["size"],
+        "shop_id": row["shop_id"],
         "added_by": row["added_by"],
         "added_at": row["added_at"],
         "checked": row["checked_at"] is not None,

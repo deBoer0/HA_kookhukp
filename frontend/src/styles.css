@@ -801,3 +801,68 @@
   align-items: center;
   gap: 0 12px;
 }
+
+.app .shop {
+  margin-top: 20px;
+}
+
+.app .add + .shop {
+  margin-top: 4px;
+}
+
+.app .shop h2 {
+  margin-bottom: 8px;
+}
+
+.app .shop ul:empty {
+  height: 44px;
+  border: 2px dashed var(--line);
+}
+
+.app .shop.over ul {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.app .shop li .icon {
+  width: 44px;
+}
+
+.app .handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  align-self: stretch;
+  width: 48px;
+  color: var(--muted);
+  cursor: grab;
+  /* Otherwise the page scrolls instead. */
+  touch-action: none;
+  user-select: none;
+}
+
+.app .dragging {
+  opacity: 0.4;
+}
+
+.app .ghost {
+  position: fixed;
+  z-index: 3;
+  top: 0;
+  left: 50%;
+  width: min(calc(100% - 64px), 480px);
+  padding: 14px 16px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* It would cover the shops at the bottom. */
+.app:has(.ghost) .toast {
+  visibility: hidden;
+}

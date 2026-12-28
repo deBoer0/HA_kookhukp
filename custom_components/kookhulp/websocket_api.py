@@ -13,6 +13,7 @@ from .cookbook import SAVE_PRODUCT, SAVE_RECIPE
 from .database import Database
 from .planning import SAVE_MEAL, SAVE_WEEKLY, SET_LISTED
 from .settings import CONF_SERVINGS, Settings
+from .shops import SAVE_SHOP
 from .store import Store
 from .validation import SET_REMOVED, Changes, RefusedError
 
@@ -49,6 +50,8 @@ _CHANGES: list[tuple[str, dict[Any, Any], Change]] = [
         SET_LISTED,
         lambda db, *args: db.planning.set_listed(*args),
     ),
+    ("shop/save", SAVE_SHOP, lambda db, *args: db.shops.save(*args)),
+    ("shop/set_removed", SET_REMOVED, lambda db, *args: db.shops.set_removed(*args)),
 ]
 
 
@@ -76,8 +79,8 @@ def _get_store(
 
 def _all_kinds(changes: Changes) -> Changes:
     """Fill in the kinds without a change, so the app does not have to check."""
-    kinds = ("items", "products", "recipes", "meals", "weekly", "stock", "settings")
-    return {kind: changes.get(kind, []) for kind in kinds}
+    kinds = ["items", "products", "recipes", "meals", "weekly", "stock", "shops"]
+    return {kind: changes.get(kind, []) for kind in [*kinds, "settings"]}
 
 
 async def _async_user_names(hass: HomeAssistant) -> dict[str, str]:

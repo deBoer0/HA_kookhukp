@@ -7,6 +7,7 @@ import { PutAway } from "./PutAway";
 import { EditRecipe } from "./RecipeForm";
 import { RecipePage, Recipes } from "./Recipes";
 import { Shopping } from "./Shopping";
+import { Shops } from "./Shops";
 import { Icon, icons, type Shell, ShellContext, type Toast, type View } from "./shell";
 import { Stock, StockProduct } from "./Stock";
 import type { Sync } from "./sync";
@@ -123,7 +124,7 @@ export function App({ sync, onLogin, onMenu }: Props) {
 }
 
 function tabOf({ page }: View): "shopping" | "planning" | "stock" | "recipes" {
-  if (page === "shopping" || page === "put-away") {
+  if (["shopping", "put-away", "shops"].includes(page)) {
     return "shopping";
   }
   if (page === "stock" || page === "stock-product" || page === "leftover") {
@@ -136,6 +137,8 @@ function Page({ view }: { view: View }) {
   switch (view.page) {
     case "shopping":
       return <Shopping />;
+    case "shops":
+      return <Shops />;
     case "put-away":
       return <PutAway />;
     case "stock":
