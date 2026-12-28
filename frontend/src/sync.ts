@@ -14,6 +14,7 @@ import {
   type Op,
 } from "./model";
 import { applyStockOps } from "./lots";
+import { applyShopOps } from "./groups";
 import type { Storage } from "./storage";
 
 export type Status = "connecting" | "online" | "offline" | "login";
@@ -68,6 +69,7 @@ const toMaps = (rows: Partial<CookbookRows>): RowMaps => ({
       // A phone can also have saved products from before there was a stock.
       ...{ always_there: false, counted: true, reorder: "never", minimum: null },
       ...{ thaw_hours: null, opened_days: null, last_place: null, teaspoon: null },
+      ...{ shop_id: null },
       ...product,
     })),
   ),
@@ -75,6 +77,7 @@ const toMaps = (rows: Partial<CookbookRows>): RowMaps => ({
   meals: byId((rows.meals ?? []).map((meal) => ({ ...{ cooked: false }, ...meal }))),
   weekly: byId(rows.weekly ?? []),
   stock: byId(rows.stock ?? []),
+  shops: byId(rows.shops ?? []),
   settings: byId(rows.settings ?? []),
 });
 
@@ -199,14 +202,15 @@ export class Sync {
 
   private mergeCookbook(changed: Partial<CookbookRows>): void {
     const { products = [], recipes = [], meals = [], weekly = [] } = changed;
-    const { stock = [], settings = [] } = changed;
-    if ([products, recipes, meals, weekly, stock, settings].some((rows) => rows.length)) {
+    const { stock = [], shops = [], settings = [] } = changed;
+    if ([products, recipes, meals, weekly, stock, shops, settings].some((rows) => rows.length)) {
       this.rows = {
         products: mergeRows(this.rows.products, products),
         recipes: mergeRows(this.rows.recipes, recipes),
         meals: mergeRows(this.rows.meals, meals),
         weekly: mergeRows(this.rows.weekly, weekly),
         stock: mergeRows(this.rows.stock, stock),
+        shops: mergeRows(this.rows.shops, shops),
         settings: mergeRows(this.rows.settings, settings),
       };
       this.saveCookbook();
@@ -225,6 +229,7 @@ export class Sync {
       meals: existing(this.rows.meals).sort(byMoment),
       weekly: existing(this.rows.weekly),
       stock: existing(this.rows.stock),
+      shops: existing(this.rows.shops).sort((a, b) => a.position - b.position),
       settings: existing(this.rows.settings),
     };
   }
@@ -237,6 +242,7 @@ export class Sync {
     const { stock, meals } = applyStockOps(this.rows.stock, this.rows.meals, this.outbox);
     return {
       ...this.cookbook,
+      products: applyShopOps(this.cookbook.products, this.outbox),
       stock: existing(stock),
       meals: existing(meals).sort(byMoment),
     };

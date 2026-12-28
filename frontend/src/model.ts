@@ -8,6 +8,11 @@ export interface Item {
   product_id: string | null;
   count: number | null;
   size: number | null;
+  /**
+   * Only for what is not in the list of products. Missing in what a phone kept from
+   * before version 0.16.0.
+   */
+  shop_id?: string | null;
   added_by: string | null;
   added_at: number;
   checked: boolean;
@@ -43,6 +48,8 @@ export interface Product {
   opened_days: number | null;
   /** Where it was put away the last time. */
   last_place: Place | null;
+  /** Where it is bought. The shop may have been removed. */
+  shop_id: string | null;
   removed: boolean;
   rev: number;
   /** Only for what leftoverProduct makes: this is counted in servings. */
@@ -67,6 +74,7 @@ export const leftoverProduct = (name: string): Product => ({
   thaw_hours: 24,
   opened_days: null,
   last_place: null,
+  shop_id: null,
   removed: false,
   rev: 0,
 });
@@ -98,6 +106,14 @@ export interface Lot {
   best_before: string | null;
   thawed_on: string | null;
   added_at: number;
+  removed: boolean;
+  rev: number;
+}
+
+export interface Shop {
+  id: string;
+  name: string;
+  position: number;
   removed: boolean;
   rev: number;
 }
@@ -197,13 +213,21 @@ export interface CookbookRows {
   meals: Meal[];
   weekly: Weekly[];
   stock: Lot[];
+  shops: Shop[];
   settings: Settings[];
 }
 
 export type NewProduct = Pick<Product, "id" | "name" | "unit">;
 
 type StockFields =
-  "teaspoon" | "always_there" | "counted" | "reorder" | "minimum" | "thaw_hours" | "opened_days";
+  | "teaspoon"
+  | "always_there"
+  | "counted"
+  | "reorder"
+  | "minimum"
+  | "thaw_hours"
+  | "opened_days"
+  | "shop_id";
 
 /** What the server does not get about its stock stays as it is. */
 export type ProductFields = Pick<Product, "name" | "unit" | "units" | "aliases" | "substitutes"> &
@@ -240,10 +264,11 @@ export type CookbookRequest =
       base_rev: number;
       weekly: Omit<Weekly, "id" | "listed_on" | "removed" | "rev">;
     }
+  | { type: "kookhulp/shop/save"; key: string; base_rev: number; shop: Pick<Shop, "name"> }
   | { type: "kookhulp/settings/save"; servings: number }
   | { type: "kookhulp/planning/set_listed"; date: string; meals: string[]; weekly: string[] }
   | {
-      type: `kookhulp/${"recipe" | "product" | "meal" | "weekly"}/set_removed`;
+      type: `kookhulp/${"recipe" | "product" | "meal" | "weekly" | "shop"}/set_removed`;
       key: string;
       removed: boolean;
     };
@@ -255,6 +280,8 @@ export type Change =
   /** A change of the name also needs the product, and one of the quantity all of it. */
   | ({ type: "edit"; id: string; name?: string } & Partial<ItemPurchase>)
   | { type: "check"; id: string; checked: boolean }
+  /** For the product if there is one, so it is right the next time too. */
+  | { type: "shop"; id: string; product_id?: string; shop_id: string | null }
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] }
   | StockChange;
@@ -368,6 +395,11 @@ export function applyOps(items: Items, ops: Op[]): Items {
         break;
       case "check":
         update(op.id, { checked: op.checked, checked_by: null });
+        break;
+      case "shop":
+        if (!op.product_id) {
+          update(op.id, { shop_id: op.shop_id });
+        }
         break;
       case "remove":
         op.ids.forEach((id) => update(id, { removed: true }));

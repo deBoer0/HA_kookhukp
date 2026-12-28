@@ -18,6 +18,7 @@ import {
 } from "./model";
 import { LinkRow, requestProblem } from "./Recipes";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
+import { NO_SHOP } from "./groups";
 
 const BASE_UNITS: [BaseUnit, string][] = [
   ["g", "Gram"],
@@ -133,6 +134,7 @@ interface Form {
   minimum: string;
   thaw: string;
   openedDays: string;
+  shop: string;
 }
 
 function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string {
@@ -209,6 +211,7 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
       minimum,
       thaw_hours: thaw,
       opened_days: openedDays,
+      shop_id: form.shop || null,
     },
     new_products: newProducts,
   };
@@ -235,6 +238,7 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
     counted: product?.counted ?? true,
     reorder: product?.reorder ?? "never",
     minimum: product?.minimum ? formatSize(product.minimum, product.unit) : "",
+    shop: product?.shop_id ?? "",
     openedDays: product?.opened_days == null ? "" : String(product.opened_days),
     thaw: product?.thaw_hours == null ? "" : formatExact(product.thaw_hours),
   }));
@@ -357,6 +361,24 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
               without={[form.name]}
               onChange={(substitutes) => change({ substitutes })}
             />
+          )}
+        </Field>
+
+        <Field label="Winkel" hint="Daar staat het op de boodschappenlijst.">
+          {(id) => (
+            <select
+              id={id}
+              // It can be a shop that was removed.
+              value={cookbook.shops.some((shop) => shop.id === form.shop) ? form.shop : ""}
+              onChange={(event) => change({ shop: event.target.value })}
+            >
+              <option value="">{NO_SHOP}</option>
+              {cookbook.shops.map((shop) => (
+                <option key={shop.id} value={shop.id}>
+                  {shop.name}
+                </option>
+              ))}
+            </select>
           )}
         </Field>
 

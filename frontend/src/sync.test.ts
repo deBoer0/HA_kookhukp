@@ -11,6 +11,7 @@ const NOTHING: CookbookRows = {
   meals: [],
   weekly: [],
   stock: [],
+  shops: [],
   settings: [],
 };
 

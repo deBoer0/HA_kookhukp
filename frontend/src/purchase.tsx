@@ -1,4 +1,4 @@
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import {
   addPurchases,
   type BaseUnit,
@@ -198,6 +198,8 @@ interface EditPurchaseProps {
   purchase?: Purchase;
   /** When it is about one certain product. */
   fixedName?: boolean;
+  /** More to choose, above the buttons. */
+  children?: ReactNode;
   onSave: (name: string, purchase: Purchase, product: Product | undefined) => void;
   onRemove?: () => void;
   onCancel: () => void;
@@ -241,6 +243,7 @@ export function EditPurchase(props: EditPurchaseProps) {
           />
         </div>
         {product && <QuantityExtra key={product.id} product={product} quantity={quantity} />}
+        {props.children}
         <div className="actions">
           {onRemove && (
             <button type="button" className="text danger" onClick={onRemove}>

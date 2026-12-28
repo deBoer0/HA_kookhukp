@@ -1,16 +1,52 @@
 import { useState } from "react";
 import type { Purchase } from "./amounts";
-import { type Item, newId, type Product } from "./model";
+import { type Item, newId, type Product, type Shop } from "./model";
 import { AddPurchase, EditPurchase, findItem, pick } from "./purchase";
+import { groupByShop, NO_SHOP, productOfItem } from "./groups";
 import { Header, Icon, icons, useShell } from "./shell";
+import { type DragHandle, useDrag } from "./useDrag";
 
 export function Shopping() {
   const { state, sync, showToast, navigate } = useShell();
   const [editing, setEditing] = useState<string | null>(null);
+  /** Chosen while editing. Undefined: not changed. */
+  const [chosenShop, setChosenShop] = useState<string | null>();
+  const drag = useDrag((id, shopId) => {
+    const item = state.items.find((row) => row.id === id);
+    if (item) {
+      move(item, shopId || null);
+    }
+  });
 
+  const shops = state.cookbook?.shops ?? [];
   const products = state.cookbook?.products ?? [];
   const open = state.items.filter((item) => !item.checked);
   const checked = state.items.filter((item) => item.checked);
+  const groups = groupByShop(open, products, shops);
+  const shopOf = (item: Item) =>
+    groupByShop([item], products, shops).find((group) => group.items.length)!.shop;
+  const dragged = open.find((item) => item.id === drag.id);
+
+  const edit = (id: string | null) => {
+    setChosenShop(undefined);
+    setEditing(id);
+  };
+
+  const move = (item: Item, shopId: string | null) => {
+    const before = shopOf(item);
+    if (shopId === (before?.id ?? null)) {
+      return;
+    }
+    const product_id = productOfItem(item, products)?.id;
+    const choose = (shop_id: string | null) =>
+      sync.change({ type: "shop", id: item.id, product_id, shop_id });
+    choose(shopId);
+    const shop = shops.find((other) => other.id === shopId);
+    showToast({
+      text: shop ? `${item.name} staat nu bij ${shop.name}.` : `${item.name} heeft geen winkel meer.`,
+      undo: () => choose(before?.id ?? null),
+    });
+  };
 
   /** Returns whether the fields can be emptied. */
   const add = (name: string, purchase: Purchase, product: Product | undefined): boolean => {
@@ -43,7 +79,7 @@ export function Shopping() {
         name={item.name}
         purchase={pick(item)}
         onSave={(name, purchase, product) => {
-          setEditing(null);
+          edit(null);
           // Only what changed, so a change of the other phone survives.
           const changes = {
             ...(name !== item.name && { name }),
@@ -53,20 +89,32 @@ export function Shopping() {
           if (Object.keys(changes).length) {
             sync.change({ type: "edit", id: item.id, product_id: product?.id, ...changes });
           }
+          if (chosenShop !== undefined) {
+            const product_id = (product ?? productOfItem({ ...item, name }, products))?.id;
+            sync.change({ type: "shop", id: item.id, product_id, shop_id: chosenShop });
+          }
         }}
         onRemove={() => {
-          setEditing(null);
+          edit(null);
           remove([item], `${item.name} verwijderd.`);
         }}
-        onCancel={() => setEditing(null)}
-      />
+        onCancel={() => edit(null)}
+      >
+        <ShopChips
+          shops={shops}
+          value={chosenShop === undefined ? (shopOf(item)?.id ?? null) : chosenShop}
+          onChange={setChosenShop}
+        />
+      </EditPurchase>
     ) : (
       <Row
         key={item.id}
         item={item}
         users={state.users}
         onToggle={() => sync.change({ type: "check", id: item.id, checked: !item.checked })}
-        onEdit={() => setEditing(item.id)}
+        onEdit={() => edit(item.id)}
+        dragging={item.id === drag.id}
+        handle={item.checked || shops.length === 0 ? undefined : drag.handle(item.id)}
       />
     );
 
@@ -86,7 +134,29 @@ export function Shopping() {
           </p>
         )}
   
-        {open.length > 0 && <ul aria-label="Nog te kopen">{open.map(row)}</ul>}
+        {shops.length === 0 && open.length > 0 && (
+          <ul aria-label="Nog te kopen">{open.map(row)}</ul>
+        )}
+        {shops.length > 0 &&
+          groups
+            // While dragging, every shop is a place to go to.
+            .filter((group) => group.items.length > 0 || dragged)
+            .map(({ shop, items }) => (
+              <section
+                key={shop?.id ?? ""}
+                ref={drag.target(shop?.id ?? "")}
+                className={dragged && drag.over === (shop?.id ?? "") ? "shop over" : "shop"}
+              >
+                <h2>{shop?.name ?? NO_SHOP}</h2>
+                {!shop && items.length > 0 && (
+                  <p className="hint">
+                    Sleep een product aan de streepjes naar de winkel waar je het koopt. De app
+                    onthoudt dat voor de volgende keer.
+                  </p>
+                )}
+                <ul aria-label={shop?.name ?? NO_SHOP}>{items.map(row)}</ul>
+              </section>
+            ))}
   
         {checked.length > 0 && (
           <section>
@@ -103,8 +173,50 @@ export function Shopping() {
             <ul aria-label="In de kar">{checked.map(row)}</ul>
           </section>
         )}
+
+        {state.cookbook && (
+          <p className="spaced">
+            <button type="button" className="text" onClick={() => navigate({ page: "shops" })}>
+              Winkels aanpassen
+            </button>
+          </p>
+        )}
+
+        {dragged && (
+          <div className="ghost" ref={drag.ghost} aria-hidden="true">
+            {dragged.name}
+          </div>
+        )}
       </main>
     </>
+  );
+}
+
+interface ShopChipsProps {
+  shops: Shop[];
+  value: string | null;
+  onChange: (shopId: string | null) => void;
+}
+
+/** The way to another shop without dragging. */
+function ShopChips({ shops, value, onChange }: ShopChipsProps) {
+  if (shops.length === 0) {
+    return null;
+  }
+  return (
+    <div className="chips" role="group" aria-label="Winkel">
+      {shops.map((shop) => (
+        <button
+          key={shop.id}
+          type="button"
+          className="chip"
+          aria-pressed={shop.id === value}
+          onClick={() => onChange(shop.id === value ? null : shop.id)}
+        >
+          {shop.name}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -113,14 +225,16 @@ interface RowProps {
   users: Record<string, string>;
   onToggle: () => void;
   onEdit: () => void;
+  dragging: boolean;
+  handle?: DragHandle;
 }
 
-function Row({ item, users, onToggle, onEdit }: RowProps) {
+function Row({ item, users, onToggle, onEdit, dragging, handle }: RowProps) {
   const person = item.checked
     ? item.checked_by && users[item.checked_by] && `Gepakt door ${users[item.checked_by]}`
     : item.added_by && users[item.added_by] && `Van ${users[item.added_by]}`;
   return (
-    <li className={item.checked ? "checked" : undefined}>
+    <li className={item.checked ? "checked" : dragging ? "dragging" : undefined}>
       <button
         type="button"
         role="checkbox"
@@ -140,6 +254,12 @@ function Row({ item, users, onToggle, onEdit }: RowProps) {
       <button type="button" className="icon" aria-label={`${item.name} wijzigen`} onClick={onEdit}>
         <Icon path={icons.edit} />
       </button>
+      {handle && (
+        // Only for a finger or a mouse. The same choice is behind the pencil.
+        <span className="handle" aria-hidden="true" {...handle}>
+          <Icon path={icons.drag} />
+        </span>
+      )}
     </li>
   );
 }

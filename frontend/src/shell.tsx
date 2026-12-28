@@ -3,7 +3,7 @@ import type { Kind, Slot } from "./model";
 import type { State, Sync } from "./sync";
 
 export type View =
-  | { page: "shopping" | "products" | "weekly" | "make-list" | "stock" | "put-away" }
+  | { page: "shopping" | "products" | "weekly" | "make-list" | "stock" | "put-away" | "shops" }
   /** The week that starts on this monday, or the current one. */
   | { page: "planning"; week?: string }
   /** Only those for this meal. */
@@ -70,6 +70,7 @@ export const icons = {
     "M11 9H9V2H7v7H5V2H3v7c0 2.1 1.7 3.8 3.8 4v9h2.5v-9c2-.2 3.7-1.9 3.7-4V2h-2zm5-3v8h2.5v8H21V2c-2.8 0-5 2.2-5 4z",
   stock:
     "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v6h14V5zm0 8v6h14v-6zm5-6h4v2h-4zm0 8h4v2h-4z",
+  drag: "M4 7h16v2H4zm0 4h16v2H4zm0 4h16v2H4z",
   remove: "M5 11h14v2H5z",
 };
 

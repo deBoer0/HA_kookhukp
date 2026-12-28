@@ -57,6 +57,8 @@ def test_update_moves_sauces(tmp_path: Path) -> None:
     ):
         database.cookbook.save_recipe(recipe(key, name=name, kinds=kinds), None)
     database.conn.executescript(
+        "ALTER TABLE product DROP COLUMN shop_id;"
+        "ALTER TABLE shopping_item DROP COLUMN shop_id; DROP TABLE shop;"
         "ALTER TABLE recipe DROP COLUMN sauces;"
         "ALTER TABLE meal DROP COLUMN leftover;"
         "ALTER TABLE meal DROP COLUMN sauces; PRAGMA user_version = 10;"

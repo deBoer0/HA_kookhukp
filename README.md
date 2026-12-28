@@ -3,6 +3,7 @@
 Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen recepten, een weekplanning en de voorraad in huis.
 
 - Wijzigingen verschijnen direct op de andere telefoon.
+- De boodschappenlijst is ingedeeld per winkel, zoals supermarkt, slager en kaasboer. Sleep een product naar een andere winkel, of kies die bij het potlood; de app onthoudt dat voor de volgende keer. Bij “Winkels aanpassen” voeg je winkels toe, hernoem je ze of verwijder je ze.
 - Zonder bereik kun je de lijst openen, aanvullen en afvinken. De telefoon verstuurt dat zodra er weer verbinding is en de app openstaat.
 - Recepten reken je om naar een ander aantal porties. Recepten en planning kun je zonder bereik lezen; opslaan heeft verbinding nodig, zodat er geen twee versies van een recept ontstaan.
 - Een recept is voor ontbijt, lunch, avondeten of dessert, of voor meer dan een daarvan. Een saus is een eigen soort en staat daardoor niet tussen de maaltijden. Bij een recept geef je aan welke sauzen erbij passen. Bij het inplannen kies je daaruit, of een andere, voor evenveel personen; die tellen mee voor de boodschappen, de voorraad en het ontdooien. De receptenlijst is daarop te filteren, en bij het inplannen staan de recepten die bij de maaltijd passen.

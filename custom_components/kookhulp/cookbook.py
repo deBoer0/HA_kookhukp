@@ -197,6 +197,8 @@ _PRODUCT_FIELDS = {
     ),
     # How long it stays good once it is open. 0 is for when that does not matter.
     vol.Optional("opened_days"): vol.Any(None, vol.All(int, vol.Range(min=0, max=365))),
+    # Where it is bought.
+    vol.Optional("shop_id"): vol.Any(None, ID),
 }
 _OPTIONAL_COLUMNS = (
     "teaspoon",
@@ -206,6 +208,7 @@ _OPTIONAL_COLUMNS = (
     "minimum",
     "thaw_hours",
     "opened_days",
+    "shop_id",
 )
 NEW_PRODUCTS = vol.All(
     [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
@@ -309,6 +312,10 @@ class Cookbook:
             current = self._product(product_id)
             if current is None or "teaspoon" in product:
                 product["teaspoon"] = _teaspoon(product)
+            if current is None:
+                product.setdefault("shop_id", self._db.shops.last_of(product["name"]))
+            if product.get("shop_id") is not None:
+                existing(self._db.shops.get(product["shop_id"]))
             if not must_write(current, product, data["base_rev"]):
                 return {"products": [current], "recipes": []}
             self._check_names(product_id, product)
@@ -515,6 +522,7 @@ class Cookbook:
                 product_id,
                 {
                     "always_there": _key(product["name"]) in _TAP_WATER,
+                    "shop_id": self._db.shops.last_of(product["name"]),
                     **product,
                     "teaspoon": _teaspoon(product),
                     "aliases": [],
@@ -699,6 +707,7 @@ class Cookbook:
             "minimum": row["minimum"],
             "thaw_hours": row["thaw_hours"],
             "opened_days": row["opened_days"],
+            "shop_id": row["shop_id"],
             "aliases": [alias["name"] for alias in aliases],
             "substitutes": [other["substitute_id"] for other in substitutes],
             "removed": row["removed_at"] is not None,
