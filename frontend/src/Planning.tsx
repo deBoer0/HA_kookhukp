@@ -41,6 +41,7 @@ import {
 } from "./needs";
 import { hasProducts } from "./parts";
 import { addToList, EditPurchase, findItem, pick } from "./purchase";
+import { findRests, type Rest } from "./rests";
 import { requestProblem, servings, Stepper } from "./Recipes";
 import { ChooseSauces } from "./Sauces";
 import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
@@ -143,6 +144,7 @@ function stockNotes(
   lines: Line[],
   cookbook: CookbookRows,
   doubts: Doubt[],
+  rests: Rest[] = [],
 ): { text: string; urgent: boolean }[] {
   // Without any stock this would only repeat the recipes.
   if (!cookbook.stock.some((lot) => lot.product_id)) {
@@ -176,6 +178,15 @@ function stockNotes(
   }
   if (absent.length) {
     notes.push({ text: `Niet in huis: ${absent.join(", ")}`, urgent: false });
+  }
+  if (rests.length) {
+    const names = rests.map(
+      ({ product, amount }) => `${product.name} (${formatRounded(amount, product)})`,
+    );
+    notes.push({
+      text: `Blijft over: ${names.join(", ")}. Dat is de week erna nergens voor nodig, dus maak het gerust op.`,
+      urgent: false,
+    });
   }
   return notes;
 }
@@ -274,6 +285,7 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
   const { state, sync, showToast, navigate } = useShell();
   const meals = cookbook.meals.filter((meal) => meal.date === day);
   const doubts = findDoubts(allocated, cookbook.stock);
+  const rests = findRests(cookbook.meals, allocated, byId(cookbook.products));
   const allToBuy = stillToBuy(cookbook.meals, allocated, cookbook, state.items);
   return (
     <section className={day < today() ? "day past" : "day"} aria-label={longDay(day)}>
@@ -300,7 +312,12 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
               (meal.recipe_id || meal.leftover) && servings(meal.servings),
               meal.cooked ? "gekookt" : meal.listed && "op de lijst gezet",
             ].filter(Boolean);
-            const notes = stockNotes(allocated.get(meal.id) ?? [], cookbook, doubts);
+            const notes = stockNotes(
+              allocated.get(meal.id) ?? [],
+              cookbook,
+              doubts,
+              rests.get(meal.id),
+            );
             const thaw = thaws.find((row) => row.meal.id === meal.id);
             // What is missing for this meal, but enough for the other ones too.
             const short = (allocated.get(meal.id) ?? []).filter(isShort);
