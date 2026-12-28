@@ -45,15 +45,7 @@ import { requestProblem, servings, Stepper } from "./Recipes";
 import { ChooseSauces } from "./Sauces";
 import { Header, Icon, icons, type MealStart, NoData, useShell } from "./shell";
 import { familyOf, isFor, mainRecipes, usualVariant } from "./variants";
-import {
-  changesToTotal,
-  formatRounded,
-  formatTotal,
-  isLastOpened,
-  placeName,
-  readTotal,
-  totalOf,
-} from "./lots";
+import { changesToTotal, formatRounded, formatTotal, placeName, readTotal, totalOf } from "./lots";
 import { type Ready, readyToEat, suggest, type Suggestion } from "./suggestions";
 import { ThawLine, ThawTime, thawDeadline, thawNames } from "./thaw";
 
@@ -147,7 +139,11 @@ function mergeLines(lines: Line[]): Line[] {
 }
 
 /** What to know about the stock for one meal. */
-function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urgent: boolean }[] {
+function stockNotes(
+  lines: Line[],
+  cookbook: CookbookRows,
+  doubts: Doubt[],
+): { text: string; urgent: boolean }[] {
   // Without any stock this would only repeat the recipes.
   if (!cookbook.stock.some((lot) => lot.product_id)) {
     lines = lines.filter((line) => line.product.leftover);
@@ -169,11 +165,11 @@ function stockNotes(lines: Line[], cookbook: CookbookRows): { text: string; urge
       }
       continue;
     }
-    const own = cookbook.stock.filter((lot) => lot.product_id === product.id);
-    if (takes.some(({ lot }) => lot.product_id === product.id) && isLastOpened(own)) {
-      const left = size(totalOf(own) ?? 0);
+    const doubt = doubts.find((row) => row.product.id === product.id);
+    if (doubt && takes.some(({ lot }) => lot.product_id === product.id)) {
+      const all = doubt.meals.length > 1 ? " voor alles wat gepland is" : "";
       notes.push({
-        text: `Let op: laatste ${product.name} is aangebroken, nog ongeveer ${left}`,
+        text: `Net genoeg ${product.name}: ${size(doubt.taken)} nodig${all}, nog ongeveer ${size(doubt.total)}`,
         urgent: false,
       });
     }
@@ -259,6 +255,7 @@ interface DayProps {
 function Day({ day, cookbook, allocated, thaws }: DayProps) {
   const { navigate } = useShell();
   const meals = cookbook.meals.filter((meal) => meal.date === day);
+  const doubts = findDoubts(allocated, cookbook.stock);
   return (
     <section className={day < today() ? "day past" : "day"} aria-label={longDay(day)}>
       <div className="section-head">
@@ -284,7 +281,7 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
               (meal.recipe_id || meal.leftover) && servings(meal.servings),
               meal.cooked ? "gekookt" : meal.listed && "op de lijst gezet",
             ].filter(Boolean);
-            const notes = stockNotes(allocated.get(meal.id) ?? [], cookbook);
+            const notes = stockNotes(allocated.get(meal.id) ?? [], cookbook, doubts);
             const thaw = thaws.find((row) => row.meal.id === meal.id);
             const canCook = (hasProducts(meal) || meal.leftover) && !meal.cooked && day <= today();
             return (
