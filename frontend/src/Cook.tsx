@@ -5,6 +5,7 @@ import { byId, type CookbookRows, type Lot, type Meal, newId, productOf, type Ta
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { LeftoverFields, newLeftover, toLeftoverOp } from "./Leftovers";
 import { formatRounded, formatTotal, totalOf } from "./lots";
+import { restsOf } from "./rests";
 
 export function Cook({ id }: { id: string }) {
   const { state } = useShell();
@@ -58,9 +59,17 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
     }
   }
 
+  const rests = meal.cooked ? [] : restsOf(meal, cookbook);
+  /** The first row that uses it, because a sauce can need it too. */
+  const restOf = (index: number) =>
+    rests.find(
+      ({ lot }) =>
+        rows.findIndex(({ line }) => line.takes.some((take) => take.lot.id === lot.id)) === index,
+    );
+
   const nameOf = (lot: Lot) => productOf(lot, products).name;
-  const proposed = ({ line, lots }: Row) => {
-    const taken = line.takes.reduce((sum, take) => sum + (take.amount ?? 0), 0);
+  const proposed = ({ line, lots }: Row, extra = 0) => {
+    const taken = line.takes.reduce((sum, take) => sum + (take.amount ?? 0), extra);
     return taken > 0 ? formatStock(Math.round(taken * 10) / 10, productOf(lots[0]!, products)) : "";
   };
 
@@ -137,6 +146,7 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
                 const { product } = row.line;
                 const total = formatTotal(row.lots, product);
                 const names = [...new Set(row.lots.map(nameOf))];
+                const rest = restOf(index);
                 const enough = (totalOf(row.lots) ?? 0) >= (row.line.needed ?? 0) - 1e-6;
                 return (
                   <li key={index} className="take">
@@ -159,6 +169,23 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
                         }}
                       />
                     </label>
+                    {rest && (
+                      <button
+                        type="button"
+                        className="chip"
+                        aria-pressed={texts[index] === proposed(row, rest.amount)}
+                        onClick={() => {
+                          const all = proposed(row, rest.amount);
+                          setTexts({
+                            ...texts,
+                            [index]: texts[index] === all ? proposed(row) : all,
+                          });
+                          setProblem(null);
+                        }}
+                      >
+                        Ook de laatste {formatRounded(rest.amount, rest.product)} opgemaakt
+                      </button>
+                    )}
                   </li>
                 );
               })}
