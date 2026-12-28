@@ -180,6 +180,24 @@ function stockNotes(
   return notes;
 }
 
+const productNames = (needs: Need[]) =>
+  needs.length > 2
+    ? `${needs.length} producten`
+    : needs.map(({ product }) => product.name).join(" en ");
+
+/** What meals still miss that are on the list already, while it is not on there itself. */
+function stillToBuy(
+  meals: Meal[],
+  allocated: ReadonlyMap<string, Line[]>,
+  cookbook: CookbookRows,
+  items: Parameters<typeof findItem>[0],
+): Need[] {
+  const listed = meals.filter((meal) => meal.listed && !meal.cooked && allocated.has(meal.id));
+  return collectNeeds(listed, byId(cookbook.recipes), byId(cookbook.products), allocated).filter(
+    ({ likely, product }) => likely && !findItem(items, product.name, product),
+  );
+}
+
 interface DoubtRowProps {
   doubt: Doubt;
   /** The names of the meals that need it. */
@@ -253,9 +271,10 @@ interface DayProps {
 }
 
 function Day({ day, cookbook, allocated, thaws }: DayProps) {
-  const { navigate } = useShell();
+  const { state, sync, showToast, navigate } = useShell();
   const meals = cookbook.meals.filter((meal) => meal.date === day);
   const doubts = findDoubts(allocated, cookbook.stock);
+  const allToBuy = stillToBuy(cookbook.meals, allocated, cookbook, state.items);
   return (
     <section className={day < today() ? "day past" : "day"} aria-label={longDay(day)}>
       <div className="section-head">
@@ -283,6 +302,11 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
             ].filter(Boolean);
             const notes = stockNotes(allocated.get(meal.id) ?? [], cookbook, doubts);
             const thaw = thaws.find((row) => row.meal.id === meal.id);
+            // What is missing for this meal, but enough for the other ones too.
+            const short = (allocated.get(meal.id) ?? []).filter(isShort);
+            const toBuy = allToBuy.filter(
+              ({ product }) => meal.listed && short.some((line) => line.product.id === product.id),
+            );
             const canCook = (hasProducts(meal) || meal.leftover) && !meal.cooked && day <= today();
             return (
               <li key={meal.id} className="meal">
@@ -312,13 +336,27 @@ function Day({ day, cookbook, allocated, thaws }: DayProps) {
                     <Icon path={icons.edit} />
                   </button>
                 </div>
-                {(notes.length > 0 || thaw || canCook || sauces.length > 0) && (
+                {(notes.length > 0 || toBuy.length > 0 || thaw || canCook || sauces.length > 0) && (
                   <div className="extra">
                     {notes.map(({ text, urgent }) => (
                       <p key={text} className={urgent ? "person urgent" : "person"}>
                         {text}
                       </p>
                     ))}
+                    {toBuy.length > 0 && (
+                      <button
+                        type="button"
+                        className="text"
+                        onClick={() => {
+                          toBuy.forEach((need) =>
+                            addToList(sync, need.product, suggestPurchase(need)),
+                          );
+                          showToast({ text: `${productNames(toBuy)} op de lijst gezet.` });
+                        }}
+                      >
+                        {productNames(toBuy)} op de lijst zetten
+                      </button>
+                    )}
                     {thaw && <ThawLine thaw={thaw} />}
                     {sauces.map((row) => (
                       <button
@@ -1031,7 +1069,19 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
         : [];
     })
     .sort((a, b) => a.product.name.localeCompare(b.product.name, "nl"));
-  const chosen = [...forMeals, ...weekly].filter((proposal) => proposal.checked);
+  // Someone left this out before, or bought too little.
+  const late = stillToBuy(reserved, allocated, cookbook, state.items)
+    .filter(({ product }) => !planned.has(product.id))
+    .map((need) =>
+      apply({
+        key: `late:${need.product.id}`,
+        product: need.product,
+        needed: [formatNeed(need), `voor ${need.meals.join(", ")}`].filter(Boolean).join(" "),
+        purchase: suggestPurchase(need),
+        checked: false,
+      }),
+    );
+  const chosen = [...forMeals, ...late, ...weekly].filter((proposal) => proposal.checked);
 
   const change = (key: string, values: Partial<Proposal>) =>
     setChanges({ ...changes, [key]: { ...changes[key], ...values } });
@@ -1115,7 +1165,7 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
     );
   };
 
-  const nothing = open.length === 0 && weekly.length === 0;
+  const nothing = open.length === 0 && late.length === 0 && weekly.length === 0;
   return (
     <div className="page">
       <Header title="Lijst maken" withBack>
@@ -1214,6 +1264,15 @@ function ListForm({ cookbook }: { cookbook: CookbookRows }) {
                 .filter(({ product }) => !doubts.some((doubt) => doubt.product.id === product.id))
                 .map(row)}
             </ul>
+          </section>
+        )}
+        {late.length > 0 && (
+          <section>
+            <h2 className="spaced">Nog niet in huis</h2>
+            <p className="hint">
+              Deze maaltijden zijn al op de lijst gezet, maar dit staat er niet op.
+            </p>
+            <ul>{late.map(row)}</ul>
           </section>
         )}
         {weekly.length > 0 && (

@@ -68,6 +68,14 @@ function neededAmount({ amount, unit }: Ingredient, factor: number, product: Pro
 
 const compare = <T extends string | number | boolean>(a: T, b: T) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** When to use a lot: an open pack in the freezer goes before a new one. */
+function turnOf({ place, opened }: Lot): number {
+  if (place === "freezer") {
+    return opened ? 1 : 3;
+  }
+  return opened || place === "fridge" ? 0 : 2;
+}
+
 /** The lots that can be used for a product, in the order in which to use them. */
 export function candidates(
   product: Product,
@@ -87,7 +95,7 @@ export function candidates(
     .sort(
       (a, b) =>
         order.indexOf(a.product_id ?? "") - order.indexOf(b.product_id ?? "") ||
-        compare(a.place === "freezer", b.place === "freezer") ||
+        turnOf(a) - turnOf(b) ||
         compare(!a.opened, !b.opened) ||
         compare(a.best_before ?? "9999", b.best_before ?? "9999") ||
         a.added_at - b.added_at ||
