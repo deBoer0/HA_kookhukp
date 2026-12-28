@@ -255,3 +255,88 @@ async def test_leftovers(
         for lot in database.stock.read()
         if lot["name"]
     ] == [("freezer", 1, None), ("fridge", 2, until)]
+
+
+async def set_hours(entry: MockConfigEntry, hours: float) -> None:
+    """Change how long the chicken takes, as someone does in the app."""
+    database = entry.runtime_data._database
+    [row] = [p for p in database.cookbook.read()["products"] if p["id"] == "kip"]
+    product = {"name": "Kip", "unit": "g", "units": [], "thaw_hours": hours}
+    await entry.runtime_data.async_change(
+        lambda db, data, user: db.cookbook.save_product(data, user),
+        {
+            "key": "kip",
+            "base_rev": row["rev"],
+            "new_products": [],
+            "product": {**product, "aliases": [], "substitutes": []},
+        },
+        None,
+        lambda _: None,
+    )
+
+
+async def test_last_moment(
+    hass: HomeAssistant,
+    phones: list[list[ServiceCall]],
+    meal_day: datetime,
+    entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """It also comes at the last moment, for what was planned after the evening."""
+    # As long as it needs no time, there is nothing to say in the evening.
+    await set_hours(entry, 0)
+    tomorrow = meal_day + timedelta(days=1)
+    await at(hass, freezer, tomorrow.replace(hour=8))
+    assert phones == [[], []]
+    await set_hours(entry, 8)
+    await hass.async_block_till_done()
+    await at(hass, freezer, tomorrow.replace(hour=9, minute=59))
+    assert phones == [[], []]
+    await at(hass, freezer, tomorrow.replace(hour=10))
+    for phone in phones:
+        [call] = phone
+        assert call.data["message"].endswith(
+            "vandaag om 18:00. Dit is het laatste moment, dus haal het er nu uit."
+        )
+        assert call.data["data"]["actions"]
+    await at(hass, freezer, tomorrow.replace(hour=11))
+    assert len(phones[0]) == 1
+
+
+async def test_last_moment_at_night(
+    hass: HomeAssistant,
+    phones: list[list[ServiceCall]],
+    meal_day: datetime,
+    entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Nobody has to wake up for it."""
+    await set_hours(entry, 16)
+    await hass.async_block_till_done()
+    for hour in (20, 22):
+        await at(hass, freezer, meal_day.replace(hour=hour))
+    assert len(phones[0]) == 2
+    tomorrow = meal_day + timedelta(days=1)
+    await at(hass, freezer, tomorrow.replace(hour=2))
+    assert len(phones[0]) == 2
+    await at(hass, freezer, tomorrow.replace(hour=7))
+    assert len(phones[0]) == 3
+    assert "misschien niet meer op tijd" in phones[0][-1].data["message"]
+
+
+async def test_restart_at_the_last_moment(
+    hass: HomeAssistant,
+    phones: list[list[ServiceCall]],
+    meal_day: datetime,
+    entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The reminder comes after the restart."""
+    await set_hours(entry, 8)
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(entry.entry_id)
+    await at(hass, freezer, (meal_day + timedelta(days=1)).replace(hour=10, minute=5))
+    assert phones == [[], []]
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [len(phone) for phone in phones] == [1, 1]

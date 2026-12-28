@@ -8,7 +8,11 @@ from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import (
+    async_track_point_in_time,
+    async_track_time_change,
+)
+from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
 from .const import PANEL_URL_PATH, SIGNAL_CHANGED
@@ -21,6 +25,10 @@ _LOGGER = logging.getLogger(__name__)
 
 EVENT_ACTION = "mobile_app_notification_action"
 ACTION_PREFIX = "KOOKHULP_THAWED_"
+# Nobody has to wake up for the last reminder.
+_MORNING = time(7)
+# A last reminder that a restart got in the way of can still come this much later.
+_CATCH_UP = timedelta(hours=1)
 _DAYS = [
     "maandag",
     "dinsdag",
@@ -42,6 +50,7 @@ class ThawReminder:
         self._settings = settings
         # Meals of which the reminder can still be on a phone.
         self._shown: set[str] = set()
+        self._cancel_last: CALLBACK_TYPE | None = None
 
     @callback
     def async_start(self) -> list[CALLBACK_TYPE]:
@@ -49,6 +58,8 @@ class ThawReminder:
         stops = [
             self._hass.bus.async_listen(EVENT_ACTION, self._async_on_action),
             async_dispatcher_connect(self._hass, SIGNAL_CHANGED, self._async_on_change),
+            async_at_started(self._hass, self._async_on_started),
+            self._async_stop_last,
         ]
         for moment in {self._settings.remind_at, self._settings.remind_again_at}:
             at = time.fromisoformat(moment)
@@ -72,6 +83,49 @@ class ThawReminder:
                 self._shown.add(thaw["meal"]["id"])
                 await self._async_send(thaw["meal"]["id"], *_texts(thaw, now), True)
 
+    def _last_reminder(self, latest: datetime) -> datetime:
+        """Return when to say that this is the last moment."""
+        end = time.fromisoformat(self._settings.remind_again_at)
+        if latest.time() > max(end, _MORNING):
+            latest += timedelta(days=1)
+        elif latest.time() >= _MORNING:
+            return latest
+        return datetime.combine(latest.date(), _MORNING, latest.tzinfo)
+
+    @callback
+    def _async_stop_last(self) -> None:
+        if self._cancel_last:
+            self._cancel_last()
+            self._cancel_last = None
+
+    async def _async_on_started(self, hass: HomeAssistant) -> None:
+        await self._async_remind_last(dt_util.now(), _CATCH_UP)
+
+    async def _async_on_last(self, now: datetime) -> None:
+        self._cancel_last = None
+        await self._async_remind_last(dt_util.as_local(now), timedelta(minutes=1))
+
+    async def _async_remind_last(self, now: datetime, late: timedelta) -> None:
+        """Send the reminders for which this is the last moment, and plan the next."""
+        thaws = await self._store.async_find_thaws(self._settings, now)
+        usual = {self._settings.remind_at, self._settings.remind_again_at}
+        for thaw in thaws:
+            moment = self._last_reminder(thaw["latest"])
+            # At the usual times there is a reminder already.
+            if now - late < moment <= now and f"{moment:%H:%M}" not in usual:
+                self._shown.add(thaw["meal"]["id"])
+                await self._async_send(thaw["meal"]["id"], *_texts(thaw, now), True)
+        self._async_plan_last(thaws, now)
+
+    @callback
+    def _async_plan_last(self, thaws: list[dict[str, Any]], now: datetime) -> None:
+        self._async_stop_last()
+        moments = [self._last_reminder(thaw["latest"]) for thaw in thaws]
+        if ahead := [moment for moment in moments if moment > now]:
+            self._cancel_last = async_track_point_in_time(
+                self._hass, self._async_on_last, min(ahead)
+            )
+
     async def _async_on_action(self, event: Event[dict[str, Any]]) -> None:
         action = str(event.data.get("action", ""))
         if not action.startswith(ACTION_PREFIX):
@@ -93,11 +147,13 @@ class ThawReminder:
 
     async def _async_on_change(self, changes: Changes) -> None:
         """Take away a reminder when someone arranged it in the app."""
-        if not self._shown or not any(
+        if not any(
             changes.get(kind) for kind in ("stock", "meals", "recipes", "products")
         ):
             return
-        thaws = await self._store.async_find_thaws(self._settings, dt_util.now())
+        now = dt_util.now()
+        thaws = await self._store.async_find_thaws(self._settings, now)
+        self._async_plan_last(thaws, now)
         for meal_id in self._shown - {thaw["meal"]["id"] for thaw in thaws}:
             self._shown.discard(meal_id)
             await self._async_send(meal_id, None, "clear_notification", False)
@@ -157,12 +213,12 @@ def _texts(thaw: dict[str, Any], now: datetime) -> tuple[str, str]:
         name = part["product"]["name"]
         amounts.append(f"{name} ({_size(amount, part['product'])})" if amount else name)
     meal = thaw["meal"]
-    late = thaw["latest"] <= now
-    until = (
-        "Het ontdooit misschien niet meer op tijd, dus haal het er meteen uit."
-        if late
-        else f"Uiterlijk {_moment(thaw['latest'], now)} uit de vriezer."
-    )
+    if now - thaw["latest"] >= timedelta(minutes=1):
+        until = "Het ontdooit misschien niet meer op tijd, dus haal het er meteen uit."
+    elif now >= thaw["latest"]:
+        until = "Dit is het laatste moment, dus haal het er nu uit."
+    else:
+        until = f"Uiterlijk {_moment(thaw['latest'], now)} uit de vriezer."
     return (
         f"Haal uit de vriezer: {_names(thaw)}",
         f"{', '.join(amounts)} voor {meal['name']}, "
