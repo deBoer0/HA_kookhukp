@@ -22,6 +22,8 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Bij het inplannen staan bovenaan de recepten waarvoor het meeste al in huis is, met wat er nog ontbreekt. Wat voor een andere geplande maaltijd nodig is, telt niet mee.
 - Een maaltijd zonder recept kan losse producten hebben, zoals een rollade en rodekool. Die tellen dan mee voor de voorraad, de boodschappen en het ontdooien.
 - “Lijst maken” en de planning houden rekening met de voorraad. Per product stel je in of het vanzelf op de boodschappenlijst komt, bijvoorbeeld als de laatste verpakking opengaat.
+- Staat een maaltijd al op de lijst, maar mist er nog iets dat er niet op staat? Dan zet je dat er met een knop in de planning alsnog op.
+- Een open verpakking in de vriezer gaat op vóór een nieuwe uit de kast.
 - Moet er iets uit de vriezer voor een geplande maaltijd, dan krijgen de telefoons op tijd een melding met de knop “Ligt eruit”.
 - Een product kan andere namen hebben (uien is ook ui) en vervangers (rode ui mag in plaats van ui).
 - Iedereen logt in met het eigen Home Assistant-account.

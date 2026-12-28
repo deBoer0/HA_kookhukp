@@ -1872,5 +1872,156 @@
     ]
    }
   ]
+ },
+ {
+  "name": "an open pack in the freezer goes before a new one, but after the refrigerator",
+  "now": "2026-12-28T12:00",
+  "products": [
+   {
+    "id": "kool",
+    "unit": "g",
+    "units": [
+     {
+      "name": "",
+      "amount": 500
+     }
+    ],
+    "last_size": 500,
+    "substitutes": [],
+    "thaw_hours": 10
+   }
+  ],
+  "lots": [
+   {
+    "id": "dicht",
+    "product_id": "kool",
+    "size": 500,
+    "amount": 1000,
+    "opened": false,
+    "place": "pantry",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "open",
+    "product_id": "kool",
+    "size": 500,
+    "amount": 250,
+    "opened": true,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "koud",
+    "product_id": "kool",
+    "size": 500,
+    "amount": 500,
+    "opened": false,
+    "place": "fridge",
+    "best_before": null,
+    "added_at": 0
+   },
+   {
+    "id": "vol",
+    "product_id": "kool",
+    "size": 500,
+    "amount": 500,
+    "opened": false,
+    "place": "freezer",
+    "best_before": null,
+    "added_at": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": "x",
+    "servings": 2,
+    "ingredients": [
+     {
+      "product_id": "kool",
+      "amount": 600,
+      "unit": "g",
+      "optional": false
+     }
+    ]
+   }
+  ],
+  "meals": [
+   {
+    "id": "1",
+    "date": "2026-12-31",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 2,
+    "cooked": false
+   },
+   {
+    "id": "2",
+    "date": "2027-01-01",
+    "slot": "dinner",
+    "recipe_id": "x",
+    "name": "x",
+    "servings": 2,
+    "cooked": false
+   }
+  ],
+  "lines": {
+   "1": [
+    {
+     "needed": 600,
+     "missing": 0,
+     "takes": [
+      [
+       "koud",
+       500
+      ],
+      [
+       "open",
+       100
+      ]
+     ]
+    }
+   ],
+   "2": [
+    {
+     "needed": 600,
+     "missing": 0,
+     "takes": [
+      [
+       "open",
+       150
+      ],
+      [
+       "dicht",
+       450
+      ]
+     ]
+    }
+   ]
+  },
+  "thaws": [
+   {
+    "meal": "1",
+    "latest": "2026-12-31T08:00",
+    "parts": [
+     [
+      "open",
+      null
+     ]
+    ]
+   },
+   {
+    "meal": "2",
+    "latest": "2027-01-01T08:00",
+    "parts": [
+     [
+      "open",
+      null
+     ]
+    ]
+   }
+  ]
  }
 ]

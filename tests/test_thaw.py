@@ -1,5 +1,6 @@
 """Tests for the reminders about the freezer."""
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -15,6 +16,8 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
+from custom_components.kookhulp.database import Database
+
 LINE = {
     "product_id": "kip",
     "part_id": None,
@@ -23,6 +26,18 @@ LINE = {
     "note": "",
     "optional": False,
 }
+
+
+async def use[T](
+    hass: HomeAssistant, entry: MockConfigEntry, call: Callable[[Database], T]
+) -> T:
+    """Use the database, but not at the same time as a reminder does.
+
+    Moving the clock can start a reminder, which reads the database as well.
+    """
+    store = entry.runtime_data
+    async with store._lock:
+        return await hass.async_add_executor_job(call, store._database)
 
 
 @pytest.fixture
@@ -47,7 +62,6 @@ async def meal_day(
     )
     freezer.move_to(now)
     tomorrow = now + timedelta(days=1)
-    database = entry.runtime_data._database
     product = {"name": "Kip", "unit": "g", "units": [], "thaw_hours": 20}
     recipe = {
         "name": "Kip tandoori",
@@ -65,7 +79,7 @@ async def meal_day(
         "servings": 2,
     }
 
-    def fill() -> None:
+    def fill(database: Database) -> None:
         names: dict[str, Any] = {"aliases": [], "substitutes": []}
         base: dict[str, Any] = {"base_rev": 0, "new_products": []}
         database.cookbook.save_product(
@@ -78,9 +92,7 @@ async def meal_day(
             [{"op_id": "1", "type": "stock_add", "id": "k", **lot}], None
         )
 
-    # Moving the clock can start a reminder, which reads the database as well.
-    async with entry.runtime_data._lock:
-        await hass.async_add_executor_job(fill)
+    await use(hass, entry, fill)
     return now
 
 
@@ -127,7 +139,7 @@ async def test_reminder_and_button(
         assert "actions" not in phones[1][-1].data["data"]
     assert [
         (lot["place"], lot["amount"])
-        for lot in entry.runtime_data._database.stock.read()
+        for lot in await use(hass, entry, lambda database: database.stock.read())
     ] == [("freezer", 500), ("fridge", 500)]
 
     await at(hass, freezer, meal_day.replace(hour=20) + timedelta(days=1))
@@ -219,7 +231,6 @@ async def test_leftovers(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Soup from the freezer comes out by the serving, and gets a new date."""
-    database = entry.runtime_data._database
     lot = {"product_id": None, "name": "Soep", "size": None, "amount": 3}
     op = {"op_id": "9", "type": "stock_add", "id": "s", **lot, "place": "freezer"}
     meal = {
@@ -231,15 +242,15 @@ async def test_leftovers(
         "leftover": True,
     }
 
-    def fill() -> None:
+    def fill(database: Database) -> None:
         database.apply_shopping_ops([op], None)
         database.planning.save_meal(
             {"key": "m", "base_rev": rev, "meal": meal, "new_products": []}, None
         )
 
-    [row] = database.planning.read()["meals"]
+    [row] = (await use(hass, entry, lambda database: database.planning.read()))["meals"]
     rev = row["rev"]
-    await hass.async_add_executor_job(fill)
+    await use(hass, entry, fill)
     await at(hass, freezer, meal_day.replace(hour=17))
     await at(hass, freezer, meal_day.replace(hour=20))
     call = phones[0][-1]
@@ -252,15 +263,15 @@ async def test_leftovers(
     until = (meal_day + timedelta(days=2)).date().isoformat()
     assert [
         (lot["place"], lot["amount"], lot["best_before"])
-        for lot in database.stock.read()
+        for lot in await use(hass, entry, lambda database: database.stock.read())
         if lot["name"]
     ] == [("freezer", 1, None), ("fridge", 2, until)]
 
 
-async def set_hours(entry: MockConfigEntry, hours: float) -> None:
+async def set_hours(hass: HomeAssistant, entry: MockConfigEntry, hours: float) -> None:
     """Change how long the chicken takes, as someone does in the app."""
-    database = entry.runtime_data._database
-    [row] = [p for p in database.cookbook.read()["products"] if p["id"] == "kip"]
+    cookbook = await use(hass, entry, lambda database: database.cookbook.read())
+    [row] = [p for p in cookbook["products"] if p["id"] == "kip"]
     product = {"name": "Kip", "unit": "g", "units": [], "thaw_hours": hours}
     await entry.runtime_data.async_change(
         lambda db, data, user: db.cookbook.save_product(data, user),
@@ -284,11 +295,11 @@ async def test_last_moment(
 ) -> None:
     """It also comes at the last moment, for what was planned after the evening."""
     # As long as it needs no time, there is nothing to say in the evening.
-    await set_hours(entry, 0)
+    await set_hours(hass, entry, 0)
     tomorrow = meal_day + timedelta(days=1)
     await at(hass, freezer, tomorrow.replace(hour=8))
     assert phones == [[], []]
-    await set_hours(entry, 8)
+    await set_hours(hass, entry, 8)
     await hass.async_block_till_done()
     await at(hass, freezer, tomorrow.replace(hour=9, minute=59))
     assert phones == [[], []]
@@ -311,7 +322,7 @@ async def test_last_moment_at_night(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Nobody has to wake up for it."""
-    await set_hours(entry, 16)
+    await set_hours(hass, entry, 16)
     await hass.async_block_till_done()
     for hour in (20, 22):
         await at(hass, freezer, meal_day.replace(hour=hour))
@@ -332,7 +343,7 @@ async def test_restart_at_the_last_moment(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """The reminder comes after the restart."""
-    await set_hours(entry, 8)
+    await set_hours(hass, entry, 8)
     await hass.async_block_till_done()
     await hass.config_entries.async_unload(entry.entry_id)
     await at(hass, freezer, (meal_day + timedelta(days=1)).replace(hour=10, minute=5))

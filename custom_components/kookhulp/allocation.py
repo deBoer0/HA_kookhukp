@@ -81,6 +81,13 @@ def _leftover_key(name: str) -> str:
     return name.strip().lower()
 
 
+def _turn(lot: dict[str, Any]) -> int:
+    """Return when to use a lot: an open pack in the freezer before a new one."""
+    if lot["place"] == "freezer":
+        return 1 if lot["opened"] else 3
+    return 0 if lot["opened"] or lot["place"] == "fridge" else 2
+
+
 def _candidates(
     product: dict[str, Any],
     products: dict[str, dict[str, Any]],
@@ -103,7 +110,7 @@ def _candidates(
         (lot for lot in lots if lot["product_id"] in order),
         key=lambda lot: (
             order.index(lot["product_id"]),
-            lot["place"] == "freezer",
+            _turn(lot),
             not lot["opened"],
             lot["best_before"] or "9999",
             lot["added_at"],
