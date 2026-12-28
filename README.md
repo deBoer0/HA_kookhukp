@@ -14,7 +14,7 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - In de planning kies je per dag wat jullie eten, met een recept of alleen een naam. “Lijst maken” zet wat daarvoor nodig is op de boodschappenlijst, samen met wat jullie elke week kopen.
 - Een product kan maten hebben, zoals 350 g en 600 g. De laatst gekozen maat staat de volgende keer klaar.
 - Geef je bij knoflook de maat van een bol de naam “bol”, dan toont de app bollen en tenen.
-- Is er volgens de voorraad maar net genoeg van iets dat een schatting is, dan vraagt “Lijst maken” om dat even te controleren. Dat gebeurt tot anderhalf keer zoveel als nodig, en bij knoflook tot twee keer zoveel.
+- Is er volgens de voorraad maar net genoeg van iets dat een schatting is, dan vraagt “Lijst maken” om dat even te controleren. Dat gebeurt tot anderhalf keer zoveel als nodig, en bij knoflook tot twee keer zoveel. In de planning staat het dan bij de maaltijd.
 - Bij Voorraad zie je wat er in de kast, koelkast en vriezer ligt. Je vult het zelf aan, of via “Opruimen” na het boodschappen doen. “Gekookt” boekt de ingrediënten af. Dit kan allemaal ook zonder bereik.
 - Restjes en kant-en-klaar eten, zoals soep, noteer je met een naam en een aantal porties. Na het koken kan dat ook via “Gekookt”. De app stelt een datum voor: 2 dagen in de koelkast, 3 maanden in de vriezer.
 - Restjes en kant-en-klaar eten kies je bij het inplannen net als een recept. De app houdt de porties daarvoor apart, herinnert aan het ontdooien, en boekt ze af met “Opgegeten”.
