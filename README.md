@@ -38,7 +38,7 @@ Kookhulp staat daarna in het zijmenu, ook in de companion app. Die ingang heeft 
 
 ## Ontdooimeldingen
 
-De meldingen komen via de companion app van Home Assistant, standaard om 20:00 uur en, als niemand bevestigt, nog eens om 22:00 uur. Alle telefoons met de companion app krijgen ze. Kies andere telefoons of tijden, en hoe laat jullie eten, bij **Instellingen → Apparaten & diensten → Kookhulp → Configureren**. Hoe lang iets moet ontdooien, stel je per product in; tot die tijd rekent Kookhulp met 24 uur.
+De meldingen komen via de companion app van Home Assistant, standaard om 20:00 uur en, als niemand bevestigt, nog eens om 22:00 uur. Ligt het er dan nog niet uit, dan komt er ook een op het laatste moment zelf, zoals 10:00 uur. Valt dat ’s nachts, dan komt die om 7:00 uur. Alle telefoons met de companion app krijgen ze. Kies andere telefoons of tijden, en hoe laat jullie eten, bij **Instellingen → Apparaten & diensten → Kookhulp → Configureren**. Hoe lang iets moet ontdooien, stel je per product in; tot die tijd rekent Kookhulp met 24 uur.
 
 ## Bijwerken
 
