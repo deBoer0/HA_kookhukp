@@ -619,9 +619,19 @@
   color: var(--accent);
 }
 
+/* What is over draws less attention than today, but can still be read and changed. */
+.app .past {
+  --ink: var(--muted);
+  --surface: transparent;
+  color: var(--ink);
+}
+
 .app .past h3 {
-  color: var(--muted);
   font-weight: 400;
+}
+
+.app .past ul {
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .app .chosen-dish {
@@ -831,9 +841,39 @@
   border: 2px dashed var(--line);
 }
 
-.app .shop.over ul {
+/* Between rows there is a line instead. */
+.app .shop.over ul:empty,
+.app .shop.over .drop-in {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
+}
+
+/* Where it goes. */
+.app .shop .drop-before,
+.app .shop.over .drop-last:not(:empty) > :last-child {
+  position: relative;
+}
+
+.app .shop .drop-before::before,
+.app .shop.over .drop-last:not(:empty) > :last-child::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -2px;
+  right: 8px;
+  left: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.app .shop .drop-before:first-child::before {
+  top: 0;
+}
+
+.app .shop.over .drop-last:not(:empty) > :last-child::before {
+  top: auto;
+  bottom: 0;
 }
 
 .app .shop li .icon {

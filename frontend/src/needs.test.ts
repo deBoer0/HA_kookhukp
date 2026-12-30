@@ -22,6 +22,7 @@ const product = (id: string, unit: BaseUnit, sizes: number[] = [], last: number 
     opened_days: null,
     last_place: null,
     shop_id: null,
+    shop_position: null,
     removed: false,
     rev: 1,
   }) satisfies Product;

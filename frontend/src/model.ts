@@ -13,6 +13,7 @@ export interface Item {
    * before version 0.16.0.
    */
   shop_id?: string | null;
+  shop_position?: number | null;
   added_by: string | null;
   added_at: number;
   checked: boolean;
@@ -50,6 +51,8 @@ export interface Product {
   last_place: Place | null;
   /** Where it is bought. The shop may have been removed. */
   shop_id: string | null;
+  /** The order in that shop, compared to the others. Null: not known yet, so last. */
+  shop_position: number | null;
   removed: boolean;
   rev: number;
   /** Only for what leftoverProduct makes: this is counted in servings. */
@@ -75,6 +78,7 @@ export const leftoverProduct = (name: string): Product => ({
   opened_days: null,
   last_place: null,
   shop_id: null,
+  shop_position: null,
   removed: false,
   rev: 0,
 });
@@ -280,11 +284,22 @@ export type Change =
   /** A change of the name also needs the product, and one of the quantity all of it. */
   | ({ type: "edit"; id: string; name?: string } & Partial<ItemPurchase>)
   | { type: "check"; id: string; checked: boolean }
-  /** For the product if there is one, so it is right the next time too. */
-  | { type: "shop"; id: string; product_id?: string; shop_id: string | null }
+  | ShopChange
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] }
   | StockChange;
+
+/** For the product if there is one, so it is right the next time too. */
+export interface ShopChange {
+  type: "shop";
+  id: string;
+  product_id?: string;
+  shop_id: string | null;
+  /** Missing: where it was, or last if it was in another shop. */
+  position?: number | null;
+  /** What gets another place in the same shop because of this. */
+  others?: { id?: string; product_id?: string; position: number }[];
+}
 
 export interface Take {
   /** Of the lot. */
@@ -353,6 +368,17 @@ export function mergeRows<T extends { id: string; rev: number }>(
 export const byId = <T extends { id: string }>(rows: T[]): ReadonlyMap<string, T> =>
   new Map(rows.map((row) => [row.id, row]));
 
+/** The shop and the place in it after a change. */
+export const inShop = (
+  { shop_id, position }: ShopChange,
+  shopBefore: string | null | undefined,
+  positionBefore: number | null | undefined,
+) => ({
+  shop_id,
+  shop_position:
+    position !== undefined ? position : shop_id === shopBefore ? (positionBefore ?? null) : null,
+});
+
 /** Show changes that the server has not confirmed yet. */
 export function applyOps(items: Items, ops: Op[]): Items {
   const result = new Map(items);
@@ -398,7 +424,13 @@ export function applyOps(items: Items, ops: Op[]): Items {
         break;
       case "shop":
         if (!op.product_id) {
-          update(op.id, { shop_id: op.shop_id });
+          const item = result.get(op.id);
+          update(op.id, inShop(op, item?.shop_id, item?.shop_position));
+        }
+        for (const other of op.others ?? []) {
+          if (other.id && !other.product_id && result.get(other.id)?.shop_id === op.shop_id) {
+            update(other.id, { shop_position: other.position });
+          }
         }
         break;
       case "remove":

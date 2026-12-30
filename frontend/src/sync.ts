@@ -69,7 +69,7 @@ const toMaps = (rows: Partial<CookbookRows>): RowMaps => ({
       // A phone can also have saved products from before there was a stock.
       ...{ always_there: false, counted: true, reorder: "never", minimum: null },
       ...{ thaw_hours: null, opened_days: null, last_place: null, teaspoon: null },
-      ...{ shop_id: null },
+      ...{ shop_id: null, shop_position: null },
       ...product,
     })),
   ),
