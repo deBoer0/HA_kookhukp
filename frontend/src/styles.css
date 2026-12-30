@@ -841,7 +841,9 @@
   border: 2px dashed var(--line);
 }
 
-.app .shop.over ul {
+/* Between rows there is a line instead. */
+.app .shop.over ul:empty,
+.app .shop.over .drop-in {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
 }
@@ -863,6 +865,10 @@
   height: 4px;
   border-radius: 2px;
   background: var(--accent);
+}
+
+.app .shop .drop-before:first-child::before {
+  top: 0;
 }
 
 .app .shop.over .drop-last:not(:empty) > :last-child::before {

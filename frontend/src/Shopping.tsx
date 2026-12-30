@@ -171,7 +171,7 @@ export function Shopping() {
                 )}
                 <ul
                   aria-label={shop?.name ?? NO_SHOP}
-                  className={shop && drag.over?.before === null ? "drop-last" : undefined}
+                  className={!shop ? "drop-in" : drag.over?.before === null ? "drop-last" : undefined}
                 >
                   {items.map(row)}
                 </ul>
