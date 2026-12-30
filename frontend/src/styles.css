@@ -619,9 +619,19 @@
   color: var(--accent);
 }
 
+/* What is over draws less attention than today, but can still be read and changed. */
+.app .past {
+  --ink: var(--muted);
+  --surface: transparent;
+  color: var(--ink);
+}
+
 .app .past h3 {
-  color: var(--muted);
   font-weight: 400;
+}
+
+.app .past ul {
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .app .chosen-dish {
