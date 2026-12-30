@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Purchase } from "./amounts";
 import { type Item, newId, type Product, type Shop } from "./model";
 import { AddPurchase, EditPurchase, findItem, pick } from "./purchase";
-import { groupByShop, NO_SHOP, productOfItem } from "./groups";
+import { groupByShop, NO_SHOP, placeInShop, productOfItem } from "./groups";
 import { Header, Icon, icons, useShell } from "./shell";
 import { type DragHandle, useDrag } from "./useDrag";
 
@@ -11,10 +11,10 @@ export function Shopping() {
   const [editing, setEditing] = useState<string | null>(null);
   /** Chosen while editing. Undefined: not changed. */
   const [chosenShop, setChosenShop] = useState<string | null>();
-  const drag = useDrag((id, shopId) => {
+  const drag = useDrag((id, { target, before }) => {
     const item = state.items.find((row) => row.id === id);
     if (item) {
-      move(item, shopId || null);
+      move(item, target || null, before);
     }
   });
 
@@ -32,19 +32,33 @@ export function Shopping() {
     setEditing(id);
   };
 
-  const move = (item: Item, shopId: string | null) => {
+  const move = (item: Item, shopId: string | null, next: string | null) => {
+    const shop = shops.find((other) => other.id === shopId) ?? null;
+    const inShop = groups.find((group) => group.shop === shop)!.items;
     const before = shopOf(item);
-    if (shopId === (before?.id ?? null)) {
+    if (shop === before) {
+      const at = inShop.indexOf(item);
+      if (!shop || (inShop[at + 1]?.id ?? null) === next) {
+        return;
+      }
+    }
+    const change = placeInShop(item, shopId, next, inShop, products);
+    sync.change(change);
+    if (shop === before) {
+      // Easy to drag back, and it would be in the way when putting more in order.
       return;
     }
-    const product_id = productOfItem(item, products)?.id;
-    const choose = (shop_id: string | null) =>
-      sync.change({ type: "shop", id: item.id, product_id, shop_id });
-    choose(shopId);
-    const shop = shops.find((other) => other.id === shopId);
+    const position = (productOfItem(item, products) ?? item).shop_position ?? null;
     showToast({
       text: shop ? `${item.name} staat nu bij ${shop.name}.` : `${item.name} heeft geen winkel meer.`,
-      undo: () => choose(before?.id ?? null),
+      undo: () =>
+        sync.change({
+          type: "shop",
+          id: item.id,
+          product_id: change.product_id,
+          shop_id: before?.id ?? null,
+          position: before && position,
+        }),
     });
   };
 
@@ -114,6 +128,7 @@ export function Shopping() {
         onToggle={() => sync.change({ type: "check", id: item.id, checked: !item.checked })}
         onEdit={() => edit(item.id)}
         dragging={item.id === drag.id}
+        dropBefore={drag.over?.before === item.id && drag.over.target !== ""}
         handle={item.checked || shops.length === 0 ? undefined : drag.handle(item.id)}
       />
     );
@@ -145,16 +160,21 @@ export function Shopping() {
               <section
                 key={shop?.id ?? ""}
                 ref={drag.target(shop?.id ?? "")}
-                className={dragged && drag.over === (shop?.id ?? "") ? "shop over" : "shop"}
+                className={dragged && drag.over?.target === (shop?.id ?? "") ? "shop over" : "shop"}
               >
                 <h2>{shop?.name ?? NO_SHOP}</h2>
                 {!shop && items.length > 0 && (
                   <p className="hint">
-                    Sleep een product aan de streepjes naar de winkel waar je het koopt. De app
-                    onthoudt dat voor de volgende keer.
+                    Sleep een product aan de streepjes naar de winkel waar je het koopt, op de plek
+                    waar het daar ongeveer ligt. De app onthoudt dat voor de volgende keer.
                   </p>
                 )}
-                <ul aria-label={shop?.name ?? NO_SHOP}>{items.map(row)}</ul>
+                <ul
+                  aria-label={shop?.name ?? NO_SHOP}
+                  className={shop && drag.over?.before === null ? "drop-last" : undefined}
+                >
+                  {items.map(row)}
+                </ul>
               </section>
             ))}
   
@@ -226,15 +246,18 @@ interface RowProps {
   onToggle: () => void;
   onEdit: () => void;
   dragging: boolean;
+  /** What is dragged goes right above this. */
+  dropBefore: boolean;
   handle?: DragHandle;
 }
 
-function Row({ item, users, onToggle, onEdit, dragging, handle }: RowProps) {
+function Row({ item, users, onToggle, onEdit, dragging, dropBefore, handle }: RowProps) {
   const person = item.checked
     ? item.checked_by && users[item.checked_by] && `Gepakt door ${users[item.checked_by]}`
     : item.added_by && users[item.added_by] && `Van ${users[item.added_by]}`;
+  const className = item.checked ? "checked" : dragging ? "dragging" : dropBefore && "drop-before";
   return (
-    <li className={item.checked ? "checked" : dragging ? "dragging" : undefined}>
+    <li className={className || undefined} data-row={item.id}>
       <button
         type="button"
         role="checkbox"

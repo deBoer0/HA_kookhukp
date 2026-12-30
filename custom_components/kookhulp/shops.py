@@ -44,6 +44,37 @@ ALTER TABLE product ADD COLUMN shop_id TEXT REFERENCES shop (id);
 ALTER TABLE shopping_item ADD COLUMN shop_id TEXT REFERENCES shop (id);
 """
 
+# The order in which things are found in the shop. Null: not known yet, so last. These
+# are fractions, so that one can go in between without changing the others.
+ORDER_SCHEMA = """
+ALTER TABLE product ADD COLUMN shop_position REAL;
+ALTER TABLE shopping_item ADD COLUMN shop_position REAL;
+"""
+
+_POSITION = vol.All(vol.Any(int, float), vol.Range(min=-1e9, max=1e9))
+_PRODUCT_ID = {vol.Optional("product_id", default=None): vol.Any(None, ID)}
+
+# Where something is bought, from now on.
+CHOOSE = {
+    vol.Required("id"): ID,
+    **_PRODUCT_ID,
+    # Null: nowhere in particular.
+    vol.Required("shop_id"): vol.Any(None, ID),
+    # Missing: where it was, or last if it was in another shop.
+    vol.Optional("position"): vol.Any(None, _POSITION),
+    # What had no place in this shop yet, and has to stay before this.
+    vol.Optional("others", default=list): vol.All(
+        [
+            {
+                vol.Optional("id"): ID,
+                **_PRODUCT_ID,
+                vol.Required("position"): _POSITION,
+            }
+        ],
+        vol.Length(max=5000),
+    ),
+}
+
 SAVE_SHOP = {
     vol.Required("key"): ID,
     vol.Required("base_rev"): REV,
@@ -112,25 +143,42 @@ class Shops:
         shop_id = op["shop_id"]
         if shop_id is not None and self.get(shop_id) is None:
             shop_id = None
-        # The product if there is one, so that it is right the next time too.
-        product = self._db.conn.execute(
-            "UPDATE product SET shop_id = ?, rev = ? WHERE id = ?",
-            (shop_id, self._db.next_rev(), op["product_id"]),
-        )
-        if product.rowcount == 0:
-            self._db.conn.execute(
-                "UPDATE shopping_item SET shop_id = ?, rev = ? WHERE id = ?",
-                (shop_id, self._db.next_rev(), op["id"]),
+        if "position" in op:
+            position, values = "?", (shop_id, op["position"] if shop_id else None)
+        else:
+            position = "CASE WHEN shop_id IS ? THEN shop_position END"
+            values = (shop_id, shop_id)
+        self._update(op, f"shop_id = ?, shop_position = {position}", values)
+        for other in op["others"]:
+            # Unless it went to another shop in the meantime.
+            self._update(
+                other,
+                "shop_position = CASE WHEN shop_id IS ? THEN ? ELSE shop_position END",
+                (shop_id, other["position"]),
             )
 
-    def last_of(self, name: str) -> str | None:
+    def _update(self, row: dict[str, Any], assignment: str, values: Any) -> None:
+        """Change the product if there is one, so it is right the next time too."""
+        for table, key in (
+            ("product", row["product_id"]),
+            ("shopping_item", row.get("id")),
+        ):
+            result = self._db.conn.execute(
+                f"UPDATE {table} SET {assignment}, rev = ? WHERE id = ?",  # noqa: S608
+                (*values, self._db.next_rev(), key),
+            )
+            if result.rowcount:
+                return
+
+    def last_of(self, name: str | None) -> dict[str, Any]:
         """Return the shop of what was on the list before under this name."""
         row = self._db.conn.execute(
-            "SELECT shop_id FROM shopping_item WHERE name = ? COLLATE NOCASE "
+            "SELECT shop_id, shop_position FROM shopping_item "
+            "WHERE name = ? COLLATE NOCASE "
             "AND product_id IS NULL ORDER BY added_at DESC, rowid DESC LIMIT 1",
-            (name.strip(),),
+            (name and name.strip(),),
         ).fetchone()
-        return row["shop_id"] if row else None
+        return dict(row) if row else {"shop_id": None, "shop_position": None}
 
     def _check_name(self, shop_id: str, name: str) -> None:
         other = self._find(name)

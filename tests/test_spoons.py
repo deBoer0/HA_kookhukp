@@ -91,6 +91,8 @@ def test_update_corrects_spices(
     ]
     database.cookbook.save_recipe(recipe(ingredients=lines), None)
     database.conn.executescript(
+        "ALTER TABLE product DROP COLUMN shop_position;"
+        "ALTER TABLE shopping_item DROP COLUMN shop_position;"
         "ALTER TABLE product DROP COLUMN shop_id;"
         "ALTER TABLE shopping_item DROP COLUMN shop_id; DROP TABLE shop;"
         "ALTER TABLE product DROP COLUMN teaspoon;"

@@ -130,6 +130,8 @@ def test_update_from_before_there_were_shops(database: Database) -> None:
     """Nothing gets lost, and nothing has a shop yet."""
     do(database, "add", "a", name="kaas", product_id="kaas")
     database.conn.executescript(
+        "ALTER TABLE product DROP COLUMN shop_position;"
+        "ALTER TABLE shopping_item DROP COLUMN shop_position;"
         "ALTER TABLE product DROP COLUMN shop_id;"
         "ALTER TABLE shopping_item DROP COLUMN shop_id;"
         "DROP TABLE shop; PRAGMA user_version = 12;"
@@ -140,3 +142,60 @@ def test_update_from_before_there_were_shops(database: Database) -> None:
     assert (item["name"], item["shop_id"]) == ("kaas", None)
     assert len(names(database)) == 6
     assert database.conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_order_in_a_shop(database: Database) -> None:
+    """The order is there again the next time, for products and other things."""
+    do(database, "add", "a", name="kaas", product_id="kaas")
+    do(database, "add", "b", name="Servetten")
+    do(database, "shop", "b", shop_id="supermarkt")
+    op = {
+        "op_id": "drag",
+        "type": "shop",
+        "id": "a",
+        "product_id": "kaas",
+        "shop_id": "supermarkt",
+        "position": 2,
+        "others": [{"id": "b", "position": 1}],
+    }
+    changes, rejected = database.apply_shopping_ops([op], "rene")
+    assert rejected == []
+    assert changes["products"][0]["shop_position"] == 2
+    positions = {item["id"]: item["shop_position"] for item in changes["items"]}
+    assert positions == {"a": None, "b": 1}
+    # The phone gets all of it again if it missed the answer.
+    assert database.apply_shopping_ops([op], "rene")[0] == changes
+
+    [item] = do(database, "add", "c", name="servetten")["items"]
+    assert (item["shop_id"], item["shop_position"]) == ("supermarkt", 1)
+    product = save_product(database, "Servetten", 0)
+    assert (product["shop_id"], product["shop_position"]) == ("supermarkt", 1)
+
+
+def test_place_belongs_to_the_shop(database: Database) -> None:
+    """It stays when the same shop is chosen again, and is gone in another one."""
+    do(database, "add", "a", name="kaas", product_id="kaas")
+
+    def choose(shop_id: str, **values: Any) -> float | None:
+        changes = do(
+            database, "shop", "a", product_id="kaas", shop_id=shop_id, **values
+        )
+        position: float | None = changes["products"][0]["shop_position"]
+        return position
+
+    assert choose("kaasboer", position=1.5) == 1.5
+    assert choose("kaasboer") == 1.5
+    assert choose("slager") is None
+    assert choose("slager", position=4) == 4
+    [product] = database.cookbook.products(["kaas"])
+    product = save_product(database, "kaas", product["rev"], shop_id="slager", unit="g")
+    assert product["shop_position"] == 4
+    product = save_product(database, "kaas", product["rev"], shop_id="kaasboer")
+    assert product["shop_position"] is None
+
+    # Someone else moved it to another shop before this arrived.
+    do(database, "add", "b", name="Worst")
+    others = [{"id": "a", "product_id": "kaas", "position": 7}]
+    do(database, "shop", "b", shop_id="slager", position=8, others=others)
+    [product] = database.cookbook.products(["kaas"])
+    assert product["shop_position"] is None

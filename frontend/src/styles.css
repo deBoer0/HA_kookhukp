@@ -836,6 +836,30 @@
   outline-offset: -3px;
 }
 
+/* Where it goes. */
+.app .shop .drop-before,
+.app .shop.over .drop-last:not(:empty) > :last-child {
+  position: relative;
+}
+
+.app .shop .drop-before::before,
+.app .shop.over .drop-last:not(:empty) > :last-child::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -2px;
+  right: 8px;
+  left: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.app .shop.over .drop-last:not(:empty) > :last-child::before {
+  top: auto;
+  bottom: 0;
+}
+
 .app .shop li .icon {
   width: 44px;
 }

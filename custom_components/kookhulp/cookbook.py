@@ -209,6 +209,7 @@ _OPTIONAL_COLUMNS = (
     "thaw_hours",
     "opened_days",
     "shop_id",
+    "shop_position",
 )
 NEW_PRODUCTS = vol.All(
     [{vol.Required("id"): ID, **_PRODUCT_FIELDS}], vol.Length(max=100)
@@ -313,7 +314,7 @@ class Cookbook:
             if current is None or "teaspoon" in product:
                 product["teaspoon"] = _teaspoon(product)
             if current is None:
-                product.setdefault("shop_id", self._db.shops.last_of(product["name"]))
+                product = {**self._db.shops.last_of(product["name"]), **product}
             if product.get("shop_id") is not None:
                 existing(self._db.shops.get(product["shop_id"]))
             if not must_write(current, product, data["base_rev"]):
@@ -522,7 +523,7 @@ class Cookbook:
                 product_id,
                 {
                     "always_there": _key(product["name"]) in _TAP_WATER,
-                    "shop_id": self._db.shops.last_of(product["name"]),
+                    **self._db.shops.last_of(product["name"]),
                     **product,
                     "teaspoon": _teaspoon(product),
                     "aliases": [],
@@ -572,6 +573,13 @@ class Cookbook:
             "unit = excluded.unit, rev = excluded.rev, removed_at = NULL",
             (product_id, product["name"], product["unit"], self._db.next_rev()),
         )
+        if "shop_id" in product:
+            # Its place was one in the other shop.
+            conn.execute(
+                "UPDATE product SET shop_position = NULL "
+                "WHERE id = ? AND shop_id IS NOT ?",
+                (product_id, product["shop_id"]),
+            )
         for column in _OPTIONAL_COLUMNS:
             if column in product:
                 conn.execute(
@@ -708,6 +716,7 @@ class Cookbook:
             "thaw_hours": row["thaw_hours"],
             "opened_days": row["opened_days"],
             "shop_id": row["shop_id"],
+            "shop_position": row["shop_position"],
             "aliases": [alias["name"] for alias in aliases],
             "substitutes": [other["substitute_id"] for other in substitutes],
             "removed": row["removed_at"] is not None,

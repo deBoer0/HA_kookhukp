@@ -22,7 +22,7 @@ from .validation import ID, IDS, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -84,15 +84,7 @@ _OPS = {
         },
     ),
     "check": _op("check", {vol.Required("id"): ID, vol.Required("checked"): bool}),
-    # Where it is bought, from now on. Null: nowhere in particular.
-    "shop": _op(
-        "shop",
-        {
-            vol.Required("id"): ID,
-            vol.Optional("product_id", default=None): vol.Any(None, ID),
-            vol.Required("shop_id"): vol.Any(None, ID),
-        },
-    ),
+    "shop": _op("shop", shops.CHOOSE),
     "remove": _op("remove", {vol.Required("ids"): IDS}),
     "restore": _op("restore", {vol.Required("ids"): IDS}),
     **{op_type: _op(op_type, fields) for op_type, fields in stock.OPS.items()},
@@ -191,6 +183,7 @@ class Database:
             cookbook.SAUCES_SCHEMA + planning.MEAL_SAUCES_SCHEMA,
             planning.LEFTOVER_SCHEMA,
             shops.SCHEMA,
+            shops.ORDER_SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(
@@ -257,8 +250,9 @@ class Database:
                     rejected.append(str(op_id))
                     continue
                 changed.update(dict.fromkeys(self._apply_once(op, user_id)))
-                if op.get("product_id"):
-                    products[op["product_id"]] = None
+                for row in (op, *op.get("others", ())):
+                    if row.get("product_id"):
+                        products[row["product_id"]] = None
             changes = {
                 "items": self._items_by_id(changed),
                 "products": self._existing_products(products),
@@ -289,6 +283,7 @@ class Database:
             ids = op["ids"] if "ids" in op else [op["id"]]
             for item_id in ids:
                 self._apply(op, item_id, user_id)
+            ids = [*ids, *(row["id"] for row in op.get("others", ()) if "id" in row)]
         self.conn.execute(
             "INSERT INTO applied_op VALUES (?, ?)", (op["op_id"], ",".join(ids))
         )
@@ -311,11 +306,12 @@ class Database:
             self.shops.choose(op)
             return
         if op["type"] == "add":
-            shop_id = None if op["product_id"] else self.shops.last_of(op["name"])
+            shop = self.shops.last_of(None if op["product_id"] else op["name"])
             self.conn.execute(
                 "INSERT INTO shopping_item "
-                "(id, name, quantity, product_id, count, size, shop_id, added_by, "
-                "added_at, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "(id, name, quantity, product_id, count, size, shop_id, "
+                "shop_position, added_by, added_at, rev) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT DO NOTHING",
                 (
                     item_id,
@@ -324,7 +320,8 @@ class Database:
                     op["product_id"],
                     op["count"],
                     op["size"],
-                    shop_id,
+                    shop["shop_id"],
+                    shop["shop_position"],
                     user_id,
                     now,
                     self.next_rev(),
@@ -385,6 +382,7 @@ def _item(row: sqlite3.Row) -> dict[str, Any]:
         "count": row["count"],
         "size": row["size"],
         "shop_id": row["shop_id"],
+        "shop_position": row["shop_position"],
         "added_by": row["added_by"],
         "added_at": row["added_at"],
         "checked": row["checked_at"] is not None,

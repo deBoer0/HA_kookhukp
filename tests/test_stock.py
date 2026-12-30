@@ -279,6 +279,8 @@ def test_update_keeps_the_stock(database: Database) -> None:
     add(database)
     change(database, -100)
     database.conn.executescript(
+        "ALTER TABLE product DROP COLUMN shop_position;"
+        "ALTER TABLE shopping_item DROP COLUMN shop_position;"
         "ALTER TABLE product DROP COLUMN shop_id;"
         "ALTER TABLE shopping_item DROP COLUMN shop_id; DROP TABLE shop;"
         "ALTER TABLE product DROP COLUMN opened_days;"

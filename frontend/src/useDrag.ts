@@ -12,6 +12,12 @@ export interface DragHandle {
   onPointerCancel: () => void;
 }
 
+export interface Drop {
+  target: string;
+  /** The row that comes after it. Null: it goes last. */
+  before: string | null;
+}
+
 /** What scrolls the page. Inside Home Assistant that can be another element. */
 function scrollerOf(element: Element): Element {
   let node: Node | null = element;
@@ -29,12 +35,13 @@ function scrollerOf(element: Element): Element {
 }
 
 /**
- * Drag rows from one target to another with a finger or a mouse. The browser has drag
- * and drop too, but that does not work with a finger.
+ * Drag rows to a place in one of the targets with a finger or a mouse. The browser has
+ * drag and drop too, but that does not work with a finger. Rows have their id in
+ * data-row.
  */
-export function useDrag(onDrop: (id: string, target: string) => void) {
+export function useDrag(onDrop: (id: string, drop: Drop) => void) {
   const [id, setId] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
+  const [over, setOver] = useState<Drop | null>(null);
   const targets = useRef(new Map<string, HTMLElement>());
   const ghost = useRef<HTMLDivElement>(null);
   const start = useRef<{ id: string; y: number } | null>(null);
@@ -67,9 +74,12 @@ export function useDrag(onDrop: (id: string, target: string) => void) {
       scroller.scrollTop += Math.max(-14, Math.min(14, speed / 6));
       if (ghost.current) {
         // Above the finger, so that it stays readable.
-        ghost.current.style.transform = `translate(-50%, ${y - 64}px)`;
+        ghost.current.style.transform = `translate(-50%, ${y - 100}px)`;
       }
-      setOver(nearest(targets.current, y));
+      const drop = findDrop(targets.current, y, id);
+      setOver((last) =>
+        last?.target === drop?.target && last?.before === drop?.before ? last : drop,
+      );
       frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);
@@ -106,9 +116,9 @@ export function useDrag(onDrop: (id: string, target: string) => void) {
       },
       onPointerUp: () => {
         if (id === rowId) {
-          const target = nearest(targets.current, pointerY.current);
-          if (target !== null) {
-            onDrop(rowId, target);
+          const drop = findDrop(targets.current, pointerY.current, rowId);
+          if (drop) {
+            onDrop(rowId, drop);
           }
         }
         stop();
@@ -116,6 +126,23 @@ export function useDrag(onDrop: (id: string, target: string) => void) {
       onPointerCancel: stop,
     }),
   };
+}
+
+function findDrop(
+  targets: ReadonlyMap<string, HTMLElement>,
+  y: number,
+  dragged: string,
+): Drop | null {
+  const target = nearest(targets, y);
+  if (target === null) {
+    return null;
+  }
+  const rows = targets.get(target)!.querySelectorAll<HTMLElement>("[data-row]");
+  const next = [...rows].find((row) => {
+    const { top, bottom } = row.getBoundingClientRect();
+    return row.dataset.row !== dragged && y < (top + bottom) / 2;
+  });
+  return { target, before: next?.dataset.row ?? null };
 }
 
 function nearest(targets: ReadonlyMap<string, HTMLElement>, y: number): string | null {
