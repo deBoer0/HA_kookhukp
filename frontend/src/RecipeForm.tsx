@@ -53,6 +53,8 @@ export interface Draft {
     site: string;
     /** What the site says instead of a number of servings, such as 1 taart. */
     yields: string;
+    /** What was on the list of ingredients, but is not food. */
+    tools: string[];
   };
 }
 
@@ -213,7 +215,7 @@ export function EditRecipe({ id, copy, newId: variantId, kind, imported }: EditR
 
 /** What to look at in a recipe that nobody typed. */
 function Imported({ draft, onDiscard }: { draft: Draft; onDiscard: () => void }) {
-  const { site, yields } = draft.imported!;
+  const { site, yields, tools } = draft.imported!;
   const checks = draft.lines.filter((line) => line.check).length;
   const missing = [
     !draft.name.trim() && "Vul de naam in.",
@@ -235,6 +237,7 @@ function Imported({ draft, onDiscard }: { draft: Draft; onDiscard: () => void })
       {missing.map((text) => (
         <p key={text}>{text}</p>
       ))}
+      {tools.length > 0 && <p>Weggelaten, want geen eten: {tools.join(", ")}.</p>}
       <button type="button" className="text" onClick={onDiscard}>
         Weggooien
       </button>

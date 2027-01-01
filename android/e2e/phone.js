@@ -58,8 +58,9 @@ const notifications = () =>
 
 /** Tap what has this text, or this description for a button with only a picture. */
 function tap(text) {
-  shell("uiautomator dump /sdcard/ui.xml");
-  const xml = shell("cat /sdcard/ui.xml");
+  // It can crash itself when it is ready, which says nothing about the app.
+  shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml || true");
+  const xml = shell("cat /sdcard/ui.xml || true");
   // The home screen of a slow emulator can hang, and the message about that is in the way.
   if (text !== "Wait" && xml.includes("Pixel Launcher isn't responding")) {
     tap("Wait");

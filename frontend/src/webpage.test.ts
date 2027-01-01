@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, test } from "vitest";
-import { decodePage, findUrl, nameFrom, readMinutes, readPage, readServings, readText, samePage } from "./webpage";
+import { decodePage, findUrl, nameFrom, readMinutes, readPage, readServings, readText, samePage, useVisible } from "./webpage";
 
 const json = (data: unknown, body = "") =>
   `<html><head><title>Site</title><script type="application/ld+json">${
@@ -66,6 +66,13 @@ test("names the part of the recipe that steps are about", () => {
   expect(readPage(json({ ...SOUP, recipeInstructions }))?.steps).toEqual(["Saus: Roer.", "Proef."]);
 });
 
+test("leaves out a name of all steps together", () => {
+  const recipeInstructions = [{ "@type": "HowToSection", name: "Bereiding", itemListElement: [{ "@type": "HowToStep", text: "Snijd de uien." }, { "@type": "HowToStep", text: "Kook de soep." }] }];
+  expect(readPage(json({ ...SOUP, recipeInstructions }))).toEqual(READ);
+  const text = "Bereidingsstappen: Stap 1: Snijd de uien. Stap 2: Kook de soep.";
+  expect(readPage(json({ ...SOUP, recipeInstructions: text }))).toEqual(READ);
+});
+
 test("reads a recipe from the attributes of the page", () => {
   const page = `<h1>Site</h1><div itemscope itemtype="http://schema.org/Recipe">
     <h2 itemprop="name">Uiensoep</h2><span itemprop="recipeYield">4 personen</span>
@@ -82,7 +89,7 @@ const VISIBLE = `<nav><a>Recepten</a><ul><li>Ingrediënten</li><li>Bereiding</li
   <h3>Tips</h3><p>Lekker met brood.</p><h3>Reacties (3)</h3><p>Heerlijk!</p>`;
 
 test("reads a recipe by its headings", () => {
-  expect(readPage(VISIBLE)).toEqual(READ);
+  expect(readPage(VISIBLE)).toEqual({ ...READ, guessed: true });
 });
 
 test("takes steps from the page if they are not in the data", () => {
@@ -95,6 +102,16 @@ test("reads text that someone copied", () => {
     servings: 4,
     ingredients: ["6 uien", "2 tenen knoflook", "zout"],
     steps: ["Snijd de uien.", "Kook de soep."],
+  });
+});
+
+test("reads text in which every part has its own line", () => {
+  // Like 24kitchen.nl and leukerecepten.nl.
+  const text = "Ingrediënten: Soep\nMinder porties\nVoor\n4\npersonen\nMeer porties\n500\ngr\nspliterwten\n1\nprei\n1/2\nel\nolie\nzout\nMerknamen in de lijst zijn reclame\nWhatsapp\nBereidingswijze voor soep\nKook alles.\nSla recept op\nDeel dit recept:";
+  expect(readText(text)).toMatchObject({
+    servings: 4,
+    ingredients: ["500 gr spliterwten", "1 prei", "1/2 el olie", "zout"],
+    steps: ["Kook alles."],
   });
 });
 
@@ -173,4 +190,11 @@ test("decodes a page in the characters it was written in", () => {
   const utf8 = btoa(String.fromCharCode(...new TextEncoder().encode("crème")));
   expect(decodePage(utf8, "text/html; charset=UTF-8")).toBe("crème");
   expect(decodePage(utf8, "text/html; charset=onzin")).toBe("crème");
+});
+
+test("goes by what people see if the data has other amounts", () => {
+  const visible = ["1/2 el cognac", "2-3 tl baharat", "80 g honing", "50 g honing", "1 ui", "4 eieren"];
+  const data = ["1 el cognac", "2 tl baharat", "130 g honing", "1.0 ui", "2 tomaten", "zout"];
+  expect(useVisible(data, visible)).toEqual(["1/2 el cognac", "2-3 tl baharat", "130 g honing", "1.0 ui", "2 tomaten", "zout"]);
+  expect(readPage(json({ ...SOUP, recipeIngredient: ["5 uien", "1 l bouillon"] }, VISIBLE))?.ingredients).toEqual(["6 uien", "1 l bouillon"]);
 });

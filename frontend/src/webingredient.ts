@@ -7,7 +7,7 @@
 
 import { formatExact, parseLine } from "./amounts";
 import type { Line } from "./IngredientFields";
-import { findProduct, newId, type Product } from "./model";
+import { findProduct, newId, type Product, sameName } from "./model";
 
 const ENGLISH: [RegExp, string, number][] = [
   [/^(?:tbsps?|tablespoons?)\b\.?/i, "el", 1],
@@ -29,11 +29,16 @@ const WHOLE = /^(?:krop(?:pen|jes?)?|stronk(?:en|jes?)?|struik(?:en|jes?)?)\s+(?
 const SIZES = "(?:middel)?gro(?:te|ot)|kleine?|flinke|volle|afgestreken|royale|ruime|biologische|rijpe";
 const PREPARED =
   "(?:fijn|grof|klein)?(?:gesneden|gehakte?|gesnipperde?|geraspte?|geperste?|gemalen)|versgemalen|versgeperste?|uitgelekte?|geschilde?|ontdooide?";
-const DESCRIPTION = new RegExp(`^(${SIZES}|${PREPARED}|(?:dunne|dikke)(?= \\p{L}))\\s+(?=\\p{L})`, "iu");
+const DESCRIPTION = new RegExp(`^(${SIZES}|halve|${PREPARED}|(?:dunne|dikke)(?= \\p{L}))\\s+(?=\\p{L})`, "iu");
 /** What is done with it, at the end. Not "tonijn in olie": that is another product. */
 const AT_THE_END =
-  /\s+((?:,?\s*)(?:(?:fijn|grof|klein|dun|in)?(?:gesneden|gehakt|gesnipperd|geraspt|geperst)|(?:in|tot) (?:\p{L}+ ){0,2}(?:blokjes|plakjes|plakken|ringen|ringetjes|reepjes|repen|stukjes|stukken|partjes|parten|schijfjes|roosjes|kwarten)|naar smaak|naar keuze|naar wens|to taste|om (?:\p{L}+ )*(?:te )?\p{L}+en|(?:voor|ter) (?:de |het |bij |op |over |in )?(?:erbij|erover|garnering|garneren|bestrooien|bakken|serveren|invetten|decoratie|vorm|pan)|for (?:serving|garnish|frying)))$/iu;
+  /\s+((?:,?\s*)(?:(?:fijn|grof|klein|dun|in)?(?:gesneden|gehakt|gesnipperd|geraspt|geperst)|(?:in|tot) (?:\p{L}+ ){0,2}(?:blokjes|plakjes|plakken|ringen|ringetjes|reepjes|repen|stukjes|stukken|partjes|parten|schijfjes|roosjes|kwarten)|naar smaak|naar keuze|naar wens|to taste|om (?:\p{L}+ )*(?:te )?\p{L}+en|(?:voor|ter) (?:de |het |bij |op |over |in )?(?:erbij|erover|garnering|garneren|bestrooien|bakken|serveren|invetten|bestrijken|decoratie|vorm|pan)|for (?:serving|garnish|frying)))$/iu;
 const OPTIONAL = /\b(?:optioneel|eventueel|evt\.?|optional|facultatief)(?=\W|$)/iu;
+/** Some sites also list what you need to cook with. That has no place on a shopping list. */
+const TOOL =
+  /(?:pan|pannen|vormp?|vormen|vormpjes?|bakplaat|bakplaten|ovenplaat|(?:oven|bak|voor)?scha(?:al|len|altjes?)|bakpapier|keukenpapier|aluminiumfolie|huishoudfolie|vershoudfolie|glazen|glaasjes|prikkers?|prikkertjes?|spiesen|spiesjes|deegroller|mixer|blender|keukenmachine|food ?processor|spuitzak|muffintray|kookwekker|thermometer|vijzel|appelboor|dunschiller|mandoline|ijsmachine|airfryer|tosti-ijzer|wafelijzer)$|^(?:kom|kommen|kommetjes?|eetlepel|theelepel|zeef|garde|rasp|kwast|oven|barbecue|bbq)$/iu;
+const isTool = (name: string) =>
+  TOOL.test(name.replace(/^\p{L}+- of /iu, "").split(/\s+(?:met|of|doorsnede|\+)\s/i)[0]!.trim());
 const HEADING = /^(?:(?:voor|for)\s[^:]+:?|[^:]+:)$/iu;
 
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("nl").trim();
@@ -91,10 +96,28 @@ function normalize(text: string): string {
     .replace(/^(\d+)\s*[x×]\s+/i, "$1 ")
     .replace(/^(?:een|één) halve?\s+/i, "½ ")
     .replace(/^halve?\s+/i, "½ ")
-    .replace(/^(\d+)\s+(?:en een )?halve?\s+/i, "$1½ ")
+    .replace(/^(\d+) en een halve?\s+/i, "$1½ ")
     .replace(/^(?:een|één)\s+(?=\p{L})/iu, "1 ")
+    // "1 stuks teen knoflook": one of the two says what it is.
+    .replace(/^([\d.,/]+)\s+(?:stuks?|st\.?)\s+(?=(?:teen|tenen|blik|pot|pak|zak|bos|bol|plak)\s)/i, "$1 ")
+    // The brand of the shop itself.
+    .replace(/(^|\s)(?:Jumbo(?:['’]s)?|AH)\s+(?=\p{L})/gu, "$1")
     .replace(/\s+/g, " ")
     .trim();
+  const few = /^(?:een\s+)?paar\s+(?=\p{L})/iu;
+  if (few.test(line)) {
+    line = `2 ${line.replace(few, "")}, een paar`;
+  }
+  // "klein bosje koriander"
+  const one = new RegExp(`^(?:${SIZES})\\s+(?=(?:bos|bosje|handvol|handje|snuf|snufje|scheut|scheutje|stuk|stukje)\\s)`, "i");
+  if (one.test(line)) {
+    line = `1 ${line}`;
+  }
+  // Nobody has to buy 3 pieces of ginger for 3 cm.
+  const long = /^([\d\s.,/½-]*[\d½])\s*cm\s+(.+)$/i.exec(line);
+  if (long) {
+    return `${long[2]}, ${long[1]} cm`;
+  }
   const start = /^([\d\s.,/⅛¼⅓½⅔¾–-]*[\d⅛¼⅓½⅔¾])\s*(.*)$/.exec(line);
   if (!start) {
     return line;
@@ -112,7 +135,7 @@ function normalize(text: string): string {
   }
   line = `${number} ${rest.replace(WHOLE, "")}`;
   // "2 grote tenen knoflook": the unit has to come right after the number.
-  const sized = new RegExp(`^(${SIZES})\\s+(\\p{L}+)\\s+\\p{L}`, "iu").exec(rest);
+  const sized = new RegExp(`^(${SIZES}|verse?)\\s+(\\p{L}+)\\s+\\p{L}`, "iu").exec(rest);
   const moved = sized && parseLine(`${number} ${rest.slice(sized[1]!.length).trim()}`);
   return moved && moved.unit !== "stuks"
     ? `${number} ${rest.slice(sized[1]!.length).trim()}, ${sized[1]!.toLowerCase()}`
@@ -197,7 +220,7 @@ function readOne(text: string, group: string, products: Product[]): Line | null 
     // A number that we did not understand.
     (parsed.amount === null && /\d/.test(parsed.name)) ||
     /^[\d⅛¼⅓½⅔¾/.,x×+-]/.test(name) ||
-    (!product && (name.split(" ").length > 4 || name.length > 40 || /\s(?:of|or|en|and|\+)\s/i.test(name)));
+    (!product && (name.split(" ").length > 4 || name.length > 40 || /\s(?:of|or|en|en\/of|and|\+)\s/i.test(name)));
   return {
     key: newId(),
     amount,
@@ -212,8 +235,14 @@ function readOne(text: string, group: string, products: Product[]): Line | null 
 
 const EMPTY = { amount: "", unit: "", name: "", note: "", optional: false };
 
-/** Turn the ingredients of a site into lines for the form. */
-export function toWebLines(ingredients: string[], products: Product[]): Line[] {
+/** Turn the ingredients of a site into lines for the form, and say what is not food. */
+export function toWebLines(
+  ingredients: string[],
+  products: Product[],
+  /** Something without an amount can then be a heading. */
+  guessed = false,
+): { lines: Line[]; tools: string[] } {
+  const tools: string[] = [];
   const lines: Line[] = [];
   let group = "";
   for (const text of ingredients) {
@@ -224,15 +253,23 @@ export function toWebLines(ingredients: string[], products: Product[]): Line[] {
       continue;
     }
     // Everybody has these as two products.
-    const both = /^(?:(?:snufje|wat|beetje)\s+)?(peper|zout|salt|pepper)\s*(?:en|and|&|\+)\s*(zout|(?:zwarte )?peper|salt|pepper)(.*)$/i.exec(text);
+    const both = /^(?:(?:1\s+)?(?:snufje|snuf|wat|(?:een )?beetje)\s+)?(peper|zout|salt|pepper)\s*(?:en|and|&|\+)\s*(zout|(?:zwarte )?peper|salt|pepper)(.*)$/i.exec(text);
     const parts =
       both && !findProduct(products, text) ? [`${both[1]}${both[3]}`, `${both[2]}${both[3]}`] : [text];
     for (const part of parts) {
       const line = readOne(part, group, products);
-      if (line) {
-        lines.push(line);
+      if (!line) {
+        continue;
+      }
+      const isNew = !findProduct(products, line.name);
+      if (isNew && ["", "stuks"].includes(line.unit) && isTool(line.name)) {
+        tools.push(part);
+      } else if (line.amount || !lines.some((other) => !other.amount && sameName(other.name, line.name))) {
+        // Salt for the meat and salt for the sauce is once salt.
+        const unsure = guessed && isNew && !line.amount && !/^(?:zout|peper|salt|pepper)$/i.test(line.name);
+        lines.push(unsure ? { ...line, check: true } : line);
       }
     }
   }
-  return lines.slice(0, 100);
+  return { lines: lines.slice(0, 100), tools };
 }

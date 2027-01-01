@@ -6,7 +6,7 @@
  * look for. Nothing here decides what an ingredient means: see webingredient.ts.
  */
 
-import { parseAmount } from "./amounts";
+import { isUnit, parseAmount } from "./amounts";
 import type { Kind } from "./model";
 
 /** A recipe as the site has it, in text. */
@@ -20,6 +20,8 @@ export interface WebRecipe {
   ingredients: string[];
   steps: string[];
   kinds: Kind[];
+  /** Whether we went by the headings, so that other text can be between it. */
+  guessed?: boolean;
 }
 
 type Node = Record<string, unknown>;
@@ -210,6 +212,9 @@ const ONLY_A_NUMBER = /^(?:(?:stap|step)\s*)?\d+\s*[.:)]?$/i;
 
 function cleanSteps(steps: string[]): string[] {
   return steps
+    // The name of all steps together says nothing about the first one.
+    .map((step) => step.replace(/^([^:]{3,30}):\s+/, (all, name: string) => (METHOD.test(name) || /^bereidingsstappen$/i.test(name) ? "" : all)))
+    .flatMap((step) => step.split(/\s+(?=(?:Stap|Step) \d{1,2}\s*[:.])/))
     .flatMap((step) =>
       // "1. Snijd de ui. 2. Bak de ui." in one piece.
       /^1[.)]\s/.test(step) && /\s2[.)]\s+\p{Lu}/u.test(step) ? step.split(/\s+(?=\d{1,2}[.)]\s+\p{Lu})/u) : [step],
@@ -311,13 +316,51 @@ function toRecipe(node: Node): WebRecipe {
 }
 
 const INGREDIENTS =
-  /^(?:de |the )?(?:ingredi[eë]nten(?:lijst)?|ingredients|benodigdheden|boodschappen(?:lijst)?|(?:dit|wat) heb je (?:allemaal )?nodig|wat je nodig hebt|what you need)(?:\s*(?:\(.*\)|[:?]|voor\b.*|for\b.*|\d.*))?$/i;
+  /^(?:de |the )?(?:ingredi[eë]nten(?:lijst)?|ingredients|benodigdheden|boodschappen(?:lijst)?|(?:dit|wat) heb je (?:allemaal )?nodig|wat je nodig hebt|what you need)(?:\s*(?:\(.*\)|\?|:.{0,60}|voor\b.*|for\b.*|\d.*))?$/i;
 const METHOD =
-  /^(?:de |the )?(?:bereiding(?:swijze)?|voorbereiding|werkwijze|instructies|(?:zo|hoe) (?:maak|bereid) je\b.*|aan de slag|(?:dit )?ga je doen|stappen(?:plan)?|recept stappen|instructions|directions|method|preparation|steps|how to make\b.*)(?:\s*[:?])?$/i;
+  /^(?:de |the )?(?:bereiding(?:swijze)?|voorbereiding|werkwijze|instructies|(?:zo|hoe) (?:maak|bereid) je\b.*|aan de slag|(?:dit )?ga je doen|stappen(?:plan)?|recept stappen|instructions|directions|method|preparation|steps|how to make\b.*)(?:\s*(?:\?|:.{0,60}|voor\b.*|for\b.*))?$/i;
 const END =
-  /^(?:(?:\p{L}+ )?tips?\b.{0,40}|reacties\b.*|\d+ reacties.*|reageer.*|laat een reactie.*|geef een reactie.*|voedingswaarden?\b.*|waarderingen?\b.*|beoordel.*|deel (?:dit|op|via)\b.*|delen|lees ook\b.*|bekijk ook\b.*|meer recepten\b.*|ook lekker\b.*|(?:vergelijkbare|gerelateerde|andere) recepten\b.*|comments?|leave a (?:comment|reply)|nutrition\b.*|notes?|notities|related\b.*|you (?:may|might) also\b.*|nieuwsbrief.*|print(?: recept)?|bewaar(?: recept)?|save|share|advertentie)$/iu;
+  /^(?:(?:\p{L}+ )?tips?\b.{0,40}|reacties\b.*|\d+ reacties.*|reageer.*|laat een reactie.*|geef een reactie.*|voedingswaarden?\b.*|waarderingen?\b.*|beoordel.*|deel (?:dit|op|via)\b.*|delen|lees ook\b.*|bekijk ook\b.*|meer recepten\b.*|ook lekker\b.*|(?:vergelijkbare|gerelateerde|andere) recepten\b.*|comments?|leave a (?:comment|reply)|nutrition\b.*|notes?|notities|related\b.*|you (?:may|might) also\b.*|nieuwsbrief.*|print(?: recept)?|bewaar(?: recept)?|save|share|advertentie|sla (?:dit )?recept op|sla op\b.*|(?:kies|bestel) producten|ingredi[eë]nten kopi[eë]ren|merknamen in\b.*|dit recept komt\b.*|veelgestelde vragen|whatsapp|facebook)$/iu;
 const HAS_AMOUNT = /^(?:[-•*–▢□]\s*)?(?:ca\.?|circa|ongeveer)?\s*(?:\d|[⅛¼⅓½⅔¾])|^(?:snuf|scheut|handvol|handje|mespunt)/i;
-const AMOUNT_ALONE = /^(?:[\d\s.,/⁄⅛¼⅓½⅔¾-]+)(?:\s*\p{L}{1,10}\.?)?$/u;
+const NUMBER_ALONE = /^[\d\s.,/⁄⅛¼⅓½⅔¾–-]+$/;
+const MEASURE_ALONE = /^[\d\s.,/⁄⅛¼⅓½⅔¾–-]+\s*(\p{L}{1,12})\.?$/u;
+/** After these there always is something else: "1 grote", "3 cm". */
+const INCOMPLETE = /^(?:(?:middel)?grote|kleine|flinke|verse|halve|cm|stronkjes?|kneepjes?|repen|kropp?(?:en|jes?)?|porties?)$/i;
+const PEOPLE_ALONE = new RegExp(`^(?:voor )?(?:\\d+ ?)?${PEOPLE}$`, "i");
+const BUTTON = /^(?:(?:minder|meer) porties|voor|aantal personen|\d+x|[-+–]|eenheden|metrisch|print|kopi[eë]ren)$/i;
+
+/** Put amounts with what they are of: these can be in columns, one below the other. */
+function joinAmounts(rows: string[]): string[] {
+  const lines: string[] = [];
+  let measure = "";
+  for (const row of rows.map((text) => text.replace(/^[▢□☐✓]\s*/, ""))) {
+    if (row.length > 200) {
+      // An article starts here.
+      break;
+    }
+    if (PEOPLE_ALONE.test(row)) {
+      measure = "";
+      continue;
+    }
+    if (BUTTON.test(row)) {
+      continue;
+    }
+    if (lines.length > 0 && !measure && /^\(.*\)$/.test(row)) {
+      lines.push(`${lines.pop()} ${row.replace(/\(\s+/, "(").replace(/\s+\)/, ")")}`);
+      continue;
+    }
+    const unit = MEASURE_ALONE.exec(row)?.[1];
+    if (NUMBER_ALONE.test(row) || (unit && (isUnit(unit) || INCOMPLETE.test(unit)))) {
+      measure = row;
+    } else if (measure && (isUnit(row) || INCOMPLETE.test(row))) {
+      measure = `${measure} ${row}`;
+    } else if (measure || !(isUnit(row) || /^extra nodig:?$/i.test(row))) {
+      lines.push(measure && !/^\d/.test(row) ? `${measure} ${row}` : row);
+      measure = "";
+    }
+  }
+  return lines;
+}
 
 /** Read a recipe from text, by its headings. */
 export function readText(text: string): WebRecipe | null {
@@ -333,27 +376,11 @@ export function readText(text: string): WebRecipe | null {
     rows.reduce<T | undefined>((a, b) => (score(b) > (a ? score(a) : 0) ? b : a), undefined);
 
   // A heading can also be a tab at the top, without anything below it.
-  const found = best(sections(INGREDIENTS), ({ rows }) => rows.filter((row) => HAS_AMOUNT.test(row)).length);
+  const found = best(sections(INGREDIENTS), ({ rows }) => joinAmounts(rows).filter((row) => HAS_AMOUNT.test(row)).length);
   if (!found) {
     return null;
   }
-  const ingredients: string[] = [];
-  for (let at = 0; at < found.rows.length; at++) {
-    const row = found.rows[at]!.replace(/^[▢□☐✓]\s*/, "");
-    const next = found.rows[at + 1];
-    if (new RegExp(`^(?:voor )?\\d+ ?${PEOPLE}$`, "i").test(row) || /^(?:[-+–]|\d+x)$/i.test(row)) {
-      continue;
-    }
-    // "400 g" and "gehakt" can be in two columns. "2 uien" is complete, and followed by
-    // another amount; "2" is not.
-    const isMeasure = AMOUNT_ALONE.test(row) && (!/\p{L}/u.test(row) || MEASURE_ALONE.test(row));
-    if (isMeasure && next && !HAS_AMOUNT.test(next)) {
-      ingredients.push(`${row} ${next}`);
-      at++;
-    } else {
-      ingredients.push(row);
-    }
-  }
+  const ingredients = joinAmounts(found.rows);
   // Without this, an article below the recipe becomes part of it.
   if (ingredients.length > 100) {
     return null;
@@ -362,7 +389,14 @@ export function readText(text: string): WebRecipe | null {
   const after = sections(METHOD).filter(({ index }) => index > found.index);
   const method = best(after, ({ rows }) => length(rows)) ?? best(sections(METHOD), ({ rows }) => length(rows));
   const near = lines.slice(Math.max(0, found.index - 40), found.index + 4).join("\n");
-  const people = new RegExp(String.raw`(\d+)(?:\s*(?:-|–|à|tot)\s*\d+)?\s*${PEOPLE}(?![\p{L}])`, "iu").exec(near);
+  // Just below the heading, or else the last one before it.
+  // It has to be a line by itself: an article can be about any number of people.
+  const count = new RegExp(
+    String.raw`^(?:(?:recept )?voor:?\s)?(?!1\s*portie)(\d+)(?:\s*(?:-|–|à|tot)\s*\d+)?\s*${PEOPLE}$`,
+    "gim",
+  );
+  const below = lines.slice(found.index, found.index + 7).join("\n");
+  const people = [...below.matchAll(count)][0] ?? [...near.matchAll(count)].at(-1);
   const time = /(?:\d+\s*(?:uur|uren)(?:\s*(?:en\s*)?\d+\s*min)?|\d+\s*min)/i.exec(near);
   const servings = Number(people?.[1]);
   return {
@@ -373,11 +407,31 @@ export function readText(text: string): WebRecipe | null {
     ingredients,
     steps: cleanSteps(method?.rows ?? []),
     kinds: ["dinner"],
+    guessed: true,
   };
 }
 
-const MEASURE_ALONE =
-  /^[\d\s.,/⁄⅛¼⅓½⅔¾-]+(?:g|gr|gram|kg|kilo|ml|cl|dl|l|liter|el|tl|eetlepels?|theelepels?|stuks?|st|teen|tenen|teentjes?|plak(?:ken|jes?)?|blik(?:ken|jes?)?|pot(?:ten|jes?)?|pak(?:ken|jes?)?|zak(?:ken|jes?)?|bakjes?|bos(?:sen|jes?)?|takjes?|blaadjes?|stengels?|snufjes?|scheutjes?|cups?|tbsp|tsp|oz|lbs?)\.?$/i;
+/** Split an amount from the rest, which is then the same for the same ingredient. */
+function splitAmount(text: string): { amount: number | null; rest: string } {
+  const [, number = "", rest = ""] = /^([\d\s.,/⁄⅛¼⅓½⅔¾–-]*)(.*)$/.exec(text.replace(/⁄/g, "/")) ?? [];
+  return { amount: parseAmount(number), rest: rest.toLowerCase().replace(/[^\p{L}\d]/gu, "") };
+}
+
+/**
+ * The data for search engines can have other amounts than the page itself: 24kitchen.nl
+ * makes 1 el of ½ el. What people see is then right.
+ */
+export function useVisible(ingredients: string[], visible: string[]): string[] {
+  return ingredients.flatMap((text) => {
+    const { amount, rest } = splitAmount(text);
+    const seen = visible.filter((row) => rest && splitAmount(row).rest === rest);
+    const amounts = seen.map((row) => splitAmount(row).amount);
+    const same = (value: number | null) => value === amount || (value !== null && amount !== null && Math.abs(value - amount) < 0.01);
+    const total = amounts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+    // It can be there once in the data with the amounts for two parts added up.
+    return seen.length === 0 || amounts.some(same) || same(total) ? [text] : [...new Set(seen)];
+  });
+}
 
 const size = (recipe: WebRecipe) => recipe.ingredients.length + recipe.steps.length;
 
@@ -402,7 +456,7 @@ export function readPage(html: string): WebRecipe | null {
     )
     .map((recipes) => recipes[0]);
   const recipe = described.find(Boolean);
-  const byHeadings = !recipe || recipe.steps.length === 0 ? readText(textOf(page.body)) : null;
+  const byHeadings = readText(textOf(page.body));
   const main = recipe ?? byHeadings;
   if (!main) {
     return null;
@@ -410,6 +464,7 @@ export function readPage(html: string): WebRecipe | null {
   const steps = [main, ...described, byHeadings].find((other) => other?.steps.length)?.steps ?? [];
   return {
     ...main,
+    ingredients: recipe && byHeadings ? useVisible(recipe.ingredients, byHeadings.ingredients) : main.ingredients,
     name: main.name || (heading || title).slice(0, 200),
     steps,
     minutes: main.minutes ?? described[1]?.minutes ?? null,

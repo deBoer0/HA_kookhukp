@@ -57,6 +57,7 @@ export function ImportRecipe() {
     url && state.cookbook ? state.cookbook.recipes.find((recipe) => samePage(recipe.source, url)) : undefined;
 
   const open = async (recipe: WebRecipe) => {
+    const { lines, tools } = toWebLines(recipe.ingredients, state.cookbook!.products, recipe.guessed);
     const made: Draft = {
       id: newId(),
       base_rev: 0,
@@ -68,9 +69,9 @@ export function ImportRecipe() {
       minutes: recipe.minutes === null ? "" : String(recipe.minutes),
       method: recipe.steps.join("\n").slice(0, 20000),
       source: (url ?? "").slice(0, 500),
-      lines: toWebLines(recipe.ingredients, state.cookbook!.products),
+      lines,
       adding: emptyLine(),
-      imported: { site: url ? siteOf(url) : "", yields: recipe.yields },
+      imported: { site: url ? siteOf(url) : "", yields: recipe.yields, tools },
     };
     try {
       await sync.storage.saveDraft(IMPORT_DRAFT, made);

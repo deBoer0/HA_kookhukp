@@ -7,7 +7,7 @@ const KNOWN = ["Ui", "Rode ui", "Tomaat", "Paprika", "Olijfolie", "Geraspte kaas
 KNOWN.push(product("Creme fraiche"), product("Knoflook"));
 
 const read = (...texts: string[]) =>
-  toWebLines(texts, KNOWN).map(({ amount, unit, name, note, optional, check }) =>
+  toWebLines(texts, KNOWN).lines.map(({ amount, unit, name, note, optional, check }) =>
     [amount, unit, name, note, ...(optional ? ["optional"] : []), ...(check ? ["check"] : [])].join("|"),
   );
 
@@ -43,6 +43,17 @@ test.each([
   ["160 g tonijn in olie", "160|g|tonijn in olie|"],
   ["1 tbsp olive oil", "1|el|olive oil|"],
   ["1/2 cup flour", "120|ml|flour|"],
+  // These come from real sites.
+  ["12 halve walnoten", "12|stuks|walnoten|halve"],
+  ["1 en een halve ui", "1,5|stuks|Ui|"],
+  ["1 stuks Teen Jumbo Knoflook", "1|teen|Knoflook|"],
+  ["3 cm gember", "||gember|3 cm"],
+  ["klein bosje koriander", "1|bos|koriander|klein"],
+  ["2 verse blaadjes laurier", "2|blaadje|laurier|verse"],
+  ["Paar takjes selderij (25 gr)", "2|takje|selderij|een paar, 25 gr"],
+  ["3 vellen bladerdeeg", "3|vel|bladerdeeg|"],
+  ["1 flesje bier", "1|fles|bier|"],
+  ["1 bos dille en/of koriander", "1|bos|dille en/of koriander||check"],
   ["2 cloves garlic", "2|teen|garlic|"],
 ])("reads %s", (text, line) => expect(read(text)).toEqual([line]));
 
@@ -63,12 +74,12 @@ test("asks to look at what it does not understand", () => {
   expect(read("restje rijst van 2 dagen oud")).toEqual(["||restje rijst van 2 dagen oud||check"]);
   expect(read("1 rode of gele paprika")).toEqual(["1|stuks|rode of gele paprika||check"]);
   expect(read("500")).toEqual([]);
-  expect(toWebLines(["2 uien"], KNOWN)[0]).toMatchObject({ original: "2 uien" });
+  expect(toWebLines(["2 uien"], KNOWN).lines[0]).toMatchObject({ original: "2 uien" });
 });
 
 test("does not choose between two products", () => {
   const both = [product("Boon", ["Bonen wit"]), product("Bonen groen"), product("Tomaat"), product("Tomaten", [])];
-  expect(toWebLines(["1 tomaten"], both)[0]!.name).toBe("Tomaten");
+  expect(toWebLines(["1 tomaten"], both).lines[0]!.name).toBe("Tomaten");
   expect(read("200 g spekkoek", "1 kaasje")).toEqual(["200|g|spekkoek|", "1|stuks|kaasje|"]);
 });
 
@@ -89,4 +100,17 @@ test.each([
 ])("knows if %s and %s are the same", (a, b, same) => {
   expect(isPlural(a, b)).toBe(same);
   expect(isPlural(b, a)).toBe(same);
+});
+
+test("leaves out what is not food", () => {
+  const list = ["bakplaat (met bakpapier)", "Koekenpan doorsnede 24 cm", "stoof- of braadpan", "kom", "4 champagneglazen", "1 blik tomaten", "rijstpapier", "marsepein", "5 el olie"];
+  const { lines, tools } = toWebLines(list, []);
+  expect(tools).toEqual(list.slice(0, 5));
+  expect(lines.map(({ name }) => name)).toEqual(["tomaten", "rijstpapier", "marsepein", "olie"]);
+  expect(toWebLines(["bakpapier"], [product("Bakpapier")]).lines).toHaveLength(1);
+});
+
+test("has something without an amount only once", () => {
+  expect(read("zout", "1 ui", "Zout", "1 tl zout")).toEqual(["||zout|", "1|stuks|Ui|", "1|tl|zout|"]);
+  expect(read("1 snuf peper en zout (naar smaak )")).toEqual(["||peper|naar smaak", "||zout|naar smaak"]);
 });
