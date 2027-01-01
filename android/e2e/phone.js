@@ -186,7 +186,7 @@ async function closeApp(device) {
   assert.deepEqual(await stock(page), ["1500 freezer"]);
   await page.reload();
   await page.getByText("Melk", { exact: true }).first().waitFor();
-  await page.getByRole("button", { name: "Planning" }).click();
+  await page.getByRole("button", { name: "Planning", exact: true }).click();
   await page.getByText("Kip tandoori").first().waitFor();
   await sleep(1000);
   shot("2-planning");
@@ -211,9 +211,9 @@ async function closeApp(device) {
   console.log("ok: 500 g went to the refrigerator");
 
   // Send a recipe to someone.
-  await page.getByRole("button", { name: "Recepten" }).click();
+  await page.getByRole("button", { name: "Recepten", exact: true }).click();
   await page.getByText("Kip tandoori").click();
-  await page.getByRole("button", { name: "Delen" }).click();
+  await page.getByRole("button", { name: "Delen", exact: true }).click();
   await until("the choice of an app to share with", () =>
     /topResumedActivity=.*chooser/i.test(shell("dumpsys activity activities")),
   );
@@ -242,7 +242,7 @@ async function closeApp(device) {
   writeFileSync(file, shared);
   adb("push", file, "/sdcard/Download/recepten.txt");
   await page.reload();
-  await page.getByRole("button", { name: "Recepten" }).click();
+  await page.getByRole("button", { name: "Recepten", exact: true }).click();
   await page.getByText("nog geen recepten").waitFor();
   await page.getByRole("button", { name: "Recepten importeren" }).click();
   await pick("recepten.txt");
