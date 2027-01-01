@@ -99,6 +99,15 @@ export function Recipes({ kind }: { kind?: Kind }) {
                 Producten
               </button>
             </div>
+            <div className="bar second">
+              <button
+                type="button"
+                className="secondary grow"
+                onClick={() => navigate({ page: "import-recipe" })}
+              >
+                Recept van website
+              </button>
+            </div>
             {cookbook.recipes.length === 0 ? (
               <p className="empty">Er staan nog geen recepten in. Begin met jullie favoriet.</p>
             ) : (

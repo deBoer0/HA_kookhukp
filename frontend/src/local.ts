@@ -1,5 +1,5 @@
 import type { Connection } from "home-assistant-js-websocket";
-import type { Phone } from "./shell";
+import type { Phone, WebPage } from "./shell";
 
 /** What Android adds to the page; see MainActivity.kt. */
 export interface Android {
@@ -8,6 +8,8 @@ export interface Android {
   notificationsAllowed(): boolean;
   openNotificationSettings(): void;
   shareFile(name: string, text: string): void;
+  /** Answers like ask. */
+  readPage(id: number, url: string): void;
   /** These answer like ask: with whether the user chose a file. */
   saveBackup(id: number, name: string): void;
   restoreBackup(id: number): void;
@@ -87,6 +89,7 @@ export const phoneOf = (android: Android, local: LocalConnection): Phone => ({
   notificationsAllowed: () => android.notificationsAllowed(),
   openNotificationSettings: () => android.openNotificationSettings(),
   shareFile: (name, text) => android.shareFile(name, text),
+  readPage: (url) => local.ask((id) => android.readPage(id, url)) as Promise<WebPage>,
   saveBackup: (name) => local.ask((id) => android.saveBackup(id, name)) as Promise<boolean>,
   restoreBackup: () => local.ask((id) => android.restoreBackup(id)) as Promise<boolean>,
 });

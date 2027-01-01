@@ -58,8 +58,9 @@ const notifications = () =>
 
 /** Tap what has this text, or this description for a button with only a picture. */
 function tap(text) {
-  shell("uiautomator dump /sdcard/ui.xml");
-  const xml = shell("cat /sdcard/ui.xml");
+  // It can crash itself when it is ready, which says nothing about the app.
+  shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml || true");
+  const xml = shell("cat /sdcard/ui.xml || true");
   // The home screen of a slow emulator can hang, and the message about that is in the way.
   if (text !== "Wait" && xml.includes("Pixel Launcher isn't responding")) {
     tap("Wait");
@@ -252,6 +253,21 @@ async function closeApp(device) {
   const recipes = async () =>
     (await ask(page, { type: "kookhulp/shopping/subscribe" })).result.recipes.map(({ id }) => id);
   assert.notDeepEqual(await recipes(), ["r"]);
+
+  // Without a site that answers, a recipe also comes from copied text.
+  await page.getByRole("button", { name: "Recept van website" }).click();
+  await page.getByLabel("Link").fill("https://bestaat-niet.invalid/recept/nasi");
+  await page.getByRole("button", { name: "Recept ophalen" }).click();
+  await page
+    .getByLabel("Tekst van de pagina")
+    .fill("Nasi\n2 personen\nIngrediënten\n200 g rijst\n2 eieren\nBereiding\nKook de rijst.");
+  await page.getByRole("button", { name: "Tekst gebruiken" }).click();
+  await page.getByText("Overgenomen van bestaat-niet.invalid").waitFor();
+  await sleep(1000);
+  shot("9-website");
+  await page.getByRole("button", { name: "Opslaan" }).click();
+  await page.getByText("Kook de rijst.").waitFor();
+  await page.getByRole("button", { name: "Terug" }).click();
 
   // Go back to the copy, which has the recipe as it was.
   await page.getByRole("button", { name: "Instellingen" }).click();

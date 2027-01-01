@@ -317,6 +317,15 @@
   padding: 8px 0 12px;
 }
 
+.app .bar.second {
+  padding-top: 0;
+  margin-top: -4px;
+}
+
+.app .field + button {
+  margin-top: 12px;
+}
+
 .app .grow {
   flex: 1;
 }

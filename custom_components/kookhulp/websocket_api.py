@@ -12,6 +12,7 @@ from .const import DOMAIN, SIGNAL_CHANGED
 from .settings import CONF_SERVINGS, Settings
 from .store import Store
 from .validation import Changes, RefusedError
+from .webpage import URL_TEXT, async_read_page
 
 
 @callback
@@ -20,6 +21,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_shopping_subscribe)
     websocket_api.async_register_command(hass, ws_shopping_apply)
     websocket_api.async_register_command(hass, ws_settings_save)
+    websocket_api.async_register_command(hass, ws_page_read)
     for command, schema, change in CHANGES:
         _register_change(hass, command, schema, change)
 
@@ -125,6 +127,22 @@ def ws_settings_save(
     settings = Settings.from_options(options)
     store.async_set_settings(settings)
     connection.send_result(msg["id"], all_kinds({"settings": [settings.as_row()]}))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "kookhulp/page/read", vol.Required("url"): URL_TEXT}
+)
+@websocket_api.async_response
+async def ws_page_read(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return a page of a website. Nothing is saved."""
+    try:
+        connection.send_result(msg["id"], await async_read_page(msg["url"]))
+    except RefusedError as err:
+        connection.send_error(msg["id"], err.code, str(err))
 
 
 def _register_change(

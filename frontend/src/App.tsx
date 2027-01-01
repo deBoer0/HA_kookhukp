@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Cook } from "./Cook";
 import { Leftover } from "./Leftovers";
+import { ImportRecipe } from "./ImportRecipe";
 import { EditMeal, MakeList, Planning } from "./Planning";
 import { EditProduct, Products } from "./Products";
 import { PutAway } from "./PutAway";
@@ -84,7 +85,7 @@ export function App({ sync, onLogin, onMenu, phone }: Props) {
 
         <Page view={view} />
 
-        {!view.page.startsWith("edit") && view.page !== "settings" && (
+        {!/^(?:edit|import)/.test(view.page) && view.page !== "settings" && (
           <nav>
             <Tab
               label="Boodschappen"
@@ -178,8 +179,17 @@ function Page({ view }: { view: View }) {
       return <EditMeal key={view.id} id={view.id} start={view} />;
     case "edit-recipe":
       return (
-        <EditRecipe key={view.id ?? view.copy} id={view.id} copy={view.copy} newId={view.new_id} kind={view.kind} />
+        <EditRecipe
+          key={view.id ?? view.copy ?? String(view.imported)}
+          id={view.id}
+          copy={view.copy}
+          newId={view.new_id}
+          kind={view.kind}
+          imported={view.imported}
+        />
       );
+    case "import-recipe":
+      return <ImportRecipe />;
     case "edit-product":
       return <EditProduct key={view.id} id={view.id} />;
   }

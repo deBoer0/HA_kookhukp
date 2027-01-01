@@ -126,6 +126,10 @@ class MainActivity : ComponentActivity() {
         fun shareFile(name: String, text: String) = files.share(name, text)
 
         @JavascriptInterface
+        fun readPage(id: Int, url: String) =
+            WebPage.read(url) { call("kookhulpAnswer($id, $it)") }
+
+        @JavascriptInterface
         fun saveBackup(id: Int, name: String) = runOnUiThread { files.saveBackup(id, name) }
 
         @JavascriptInterface

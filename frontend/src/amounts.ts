@@ -24,13 +24,15 @@ const UNITS: Unit[] = [
   { name: "tl", also: ["theelepel", "theelepels"], base: "ml" },
   { name: "stuks", also: ["stuk", "st"], base: "stuks" },
   { name: "teen", plural: "tenen", also: ["teentje", "teentjes"], base: "stuks", countable: true },
-  { name: "plak", plural: "plakken", also: ["plakje", "plakjes"], base: "stuks", countable: true },
+  { name: "plak", plural: "plakken", also: ["plakje", "plakjes", "sneetje", "sneetjes", "snee", "sneeën"], base: "stuks", countable: true },
   { name: "blik", plural: "blikken", also: ["blikje", "blikjes"], base: "g", countable: true },
   { name: "pot", plural: "potten", also: ["potje", "potjes"], base: "g", countable: true },
   { name: "pak", plural: "pakken", base: "g", countable: true },
   { name: "pakje", plural: "pakjes", base: "g", countable: true },
   { name: "zak", plural: "zakken", base: "g", countable: true },
   { name: "zakje", plural: "zakjes", base: "g", countable: true },
+  { name: "fles", plural: "flessen", also: ["flesje", "flesjes"], base: "ml", countable: true },
+  { name: "vel", plural: "vellen", also: ["velletje", "velletjes"], base: "stuks" },
   { name: "bakje", plural: "bakjes", base: "g", countable: true },
   { name: "blokje", plural: "blokjes", base: "stuks", countable: true },
   {
@@ -43,8 +45,10 @@ const UNITS: Unit[] = [
   { name: "bos", plural: "bossen", also: ["bosje", "bosjes"], base: "stuks", countable: true },
   { name: "takje", plural: "takjes", base: "stuks", countable: true },
   { name: "blaadje", plural: "blaadjes", base: "stuks", countable: true },
+  { name: "stengel", plural: "stengels", also: ["stengeltje", "stengeltjes", "steel", "stelen"], base: "stuks" },
   { name: "handvol", also: ["handje", "handjes"], base: "g", countable: true },
   { name: "snuf", plural: "snufjes", also: ["snufje"], base: "g", countable: true },
+  { name: "mespunt", plural: "mespunten", also: ["mespuntje"], base: "g", countable: true },
   { name: "scheut", plural: "scheutjes", also: ["scheutje"], base: "ml", countable: true },
 ];
 
@@ -59,6 +63,8 @@ const findUnit = (word: string) => {
 
 /** The way we store a unit; one that we do not know stays as it was typed. */
 export const unitName = (word: string) => findUnit(word)?.name ?? word.trim();
+
+export const isUnit = (word: string) => findUnit(word) !== undefined;
 
 export const baseUnitFor = (unit: string): BaseUnit => findUnit(unit)?.base ?? "stuks";
 
@@ -220,7 +226,7 @@ const MEASURES: Record<string, number> = {
   el: 15,
   tl: 5,
 };
-const PACKAGES = ["blik", "pot", "pak", "pakje", "zak", "zakje", "bakje", "bol"];
+const PACKAGES = ["blik", "pot", "pak", "pakje", "zak", "zakje", "bakje", "fles", "bol"];
 /** What is in a pack of something that is counted, such as 8 cloves in a bulb of garlic. */
 const PIECES = ["teen", "plak", "blokje", "takje", "blaadje"];
 

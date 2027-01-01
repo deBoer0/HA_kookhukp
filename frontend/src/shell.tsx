@@ -6,6 +6,7 @@ export type View =
   | { page: "shopping" | "products" | "weekly" | "make-list" | "stock" | "put-away" | "shops" }
   /** Only in the app on one phone. */
   | { page: "settings" }
+  | { page: "import-recipe" }
   /** The week that starts on this monday, or the current one. */
   | { page: "planning"; week?: string }
   /** Only those for this meal. */
@@ -17,7 +18,7 @@ export type View =
   | ({ page: "edit-meal"; id?: string } & MealStart)
   | { page: "edit-product"; id?: string }
   /** Copy is the recipe to make a variant of, for the meal form if new_id is given. */
-  | { page: "edit-recipe"; id?: string; copy?: string; new_id?: string; kind?: Kind };
+  | { page: "edit-recipe"; id?: string; copy?: string; new_id?: string; kind?: Kind; imported?: boolean };
 
 export interface MealStart {
   date?: string;
@@ -34,12 +35,21 @@ export interface Toast {
   undo?: () => void;
 }
 
+/** A page as the site sent it. */
+export interface WebPage {
+  /** In base64, because only the page itself says which characters these are. */
+  body: string;
+  content_type: string;
+}
+
 /** What the app on one phone can ask of Android. */
 export interface Phone {
   /** Whether the reminders can be seen. */
   notificationsAllowed: () => boolean;
   openNotificationSettings: () => void;
   shareFile: (name: string, text: string) => void;
+  /** Get a page from a website. */
+  readPage: (url: string) => Promise<WebPage>;
   /** Let the user choose where to keep a copy. False if they did not. */
   saveBackup: (name: string) => Promise<boolean>;
   /** Let the user choose a copy, and use that instead of what is here now. */
