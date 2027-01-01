@@ -43,8 +43,10 @@ const UNITS: Unit[] = [
   { name: "bos", plural: "bossen", also: ["bosje", "bosjes"], base: "stuks", countable: true },
   { name: "takje", plural: "takjes", base: "stuks", countable: true },
   { name: "blaadje", plural: "blaadjes", base: "stuks", countable: true },
+  { name: "stengel", plural: "stengels", also: ["stengeltje", "stengeltjes"], base: "stuks" },
   { name: "handvol", also: ["handje", "handjes"], base: "g", countable: true },
   { name: "snuf", plural: "snufjes", also: ["snufje"], base: "g", countable: true },
+  { name: "mespunt", plural: "mespunten", also: ["mespuntje"], base: "g", countable: true },
   { name: "scheut", plural: "scheutjes", also: ["scheutje"], base: "ml", countable: true },
 ];
 

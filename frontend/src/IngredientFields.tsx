@@ -34,6 +34,10 @@ export interface Line {
   part_id?: string | null;
   note: string;
   optional: boolean;
+  /** What the site said, if it comes from one. */
+  original?: string;
+  /** Whether we may have understood the site wrong, and nobody looked at it yet. */
+  check?: boolean;
 }
 
 /** What an ingredient can be. */
@@ -208,7 +212,16 @@ export function IngredientFields(props: IngredientFieldsProps) {
                 onRemove={() =>
                   onChange({ lines: lines.filter((other) => other.key !== line.key) })
                 }
-                onDone={() => setEditing(null)}
+                onDone={() => {
+                  setEditing(null);
+                  if (line.check) {
+                    onChange({
+                      lines: lines.map((other) =>
+                        other.key === line.key ? { ...other, check: false } : other,
+                      ),
+                    });
+                  }
+                }}
               />
             ) : (
               <LineRow
@@ -281,11 +294,20 @@ interface LineProps {
   simple?: boolean;
 }
 
+/** Whether the site has other words than what the form shows already. */
+function saysMore(line: Line, known: Known): boolean {
+  const same = (text: string) => text.replace(/[\s,]+/g, "").toLocaleLowerCase("nl");
+  const amount = parseAmount(line.amount);
+  const shown = [formatAmount(amount, unitOf(line, known)), line.name, line.note].join("");
+  return line.original !== undefined && same(line.original) !== same(shown);
+}
+
 function LineRow({ line, known, onEdit }: LineProps & { onEdit: () => void }) {
   const part = partOf(line, known);
   const product = part ? undefined : findProduct(known.products, line.name);
   const amount = parseAmount(line.amount || (part ? known.servings : ""));
   const details = [
+    line.check && "controleren",
     line.note,
     line.optional && "mag je weglaten",
     part ? "recept" : !product && "nieuw product",
@@ -309,6 +331,7 @@ function LineRow({ line, known, onEdit }: LineProps & { onEdit: () => void }) {
         <span className="label">
           <span className="product">{line.name || "Zonder naam"}</span>
           {details.length > 0 && <span className="person">{details.join(" · ")}</span>}
+          {saysMore(line, known) && <span className="person">Site: {line.original}</span>}
         </span>
         <span className="icon">
           <Icon path={icons.edit} />
@@ -444,6 +467,7 @@ function EditLine({ line, known, simple, onChange, onRemove, onDone }: EditLineP
           onDone();
         }}
       >
+        {line.original && <p className="hint">Site: {line.original}</p>}
         <LineFields line={line} known={known} simple={simple} onChange={onChange} />
         <div className="actions">
           <button type="button" className="text danger" onClick={onRemove}>

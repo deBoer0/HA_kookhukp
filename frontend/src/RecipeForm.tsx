@@ -22,6 +22,7 @@ import {
   KINDS,
   toggleKind,
 } from "./model";
+import { IMPORT_DRAFT } from "./ImportRecipe";
 import { contains } from "./parts";
 import { requestProblem } from "./Recipes";
 import { Header, NoData, useShell } from "./shell";
@@ -29,7 +30,7 @@ import { LinkSauces, saucesFor } from "./Sauces";
 import { mainIdOf } from "./variants";
 
 /** Kept on the phone while typing, so an interruption costs nothing. */
-interface Draft {
+export interface Draft {
   id: string;
   base_rev: number;
   /** The main recipe, if this is a variant. */
@@ -46,6 +47,13 @@ interface Draft {
   lines: Line[];
   /** What is in the fields for a new ingredient. */
   adding: Line;
+  /** Where it comes from, if nobody typed it. */
+  imported?: {
+    /** Empty if it was pasted as text. */
+    site: string;
+    /** What the site says instead of a number of servings, such as 1 taart. */
+    yields: string;
+  };
 }
 
 function startDraft(recipe: Recipe | undefined, cookbook: CookbookRows, kind?: Kind): Draft {
@@ -136,11 +144,13 @@ interface EditRecipeProps {
   newId?: string;
   /** What a new recipe is probably for. */
   kind?: Kind;
+  /** It was read from a website, and waits as a draft. */
+  imported?: boolean;
 }
 
-export function EditRecipe({ id, copy, newId: variantId, kind }: EditRecipeProps) {
-  const { state, sync } = useShell();
-  const draftKey = `recipe:${id ?? (copy ? `variant:${copy}` : "new")}`;
+export function EditRecipe({ id, copy, newId: variantId, kind, imported }: EditRecipeProps) {
+  const { state, sync, navigate } = useShell();
+  const draftKey = imported ? IMPORT_DRAFT : `recipe:${id ?? (copy ? `variant:${copy}` : "new")}`;
   const [saved, setSaved] = useState<{ draft?: Draft } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const title = id ? "Recept wijzigen" : copy ? "Variant maken" : "Nieuw recept";
@@ -190,10 +200,45 @@ export function EditRecipe({ id, copy, newId: variantId, kind }: EditRecipeProps
           .catch((err) => console.error("Kookhulp: draft not saved", err));
       }}
       onRestart={() => {
+        if (imported) {
+          navigate({ page: "import-recipe" }, true);
+          return;
+        }
         setSaved({});
         setAttempt(attempt + 1);
       }}
     />
+  );
+}
+
+/** What to look at in a recipe that nobody typed. */
+function Imported({ draft, onDiscard }: { draft: Draft; onDiscard: () => void }) {
+  const { site, yields } = draft.imported!;
+  const checks = draft.lines.filter((line) => line.check).length;
+  const missing = [
+    !draft.name.trim() && "Vul de naam in.",
+    !draft.servings.trim() &&
+      (yields
+        ? `Volgens de site is dit voor: ${yields}. Vul zelf in voor hoeveel porties dat is.`
+        : "De site zegt niet voor hoeveel porties dit is. Vul dat zelf in."),
+    checks > 0 &&
+      (checks === 1
+        ? "Kijk 1 ingrediënt even na; daar staat “controleren” bij."
+        : `Kijk ${checks} ingrediënten even na; daar staat “controleren” bij.`),
+    !draft.method.trim() && "De bereiding is niet gevonden. Vul die zelf aan, of laat hem leeg.",
+  ].filter((text) => text !== false);
+  return (
+    <div className={missing.length ? "notice warning" : "notice"}>
+      <p>
+        {site ? `Overgenomen van ${site}.` : "Overgenomen uit de tekst."} Kijk na of het klopt en sla het dan op.
+      </p>
+      {missing.map((text) => (
+        <p key={text}>{text}</p>
+      ))}
+      <button type="button" className="text" onClick={onDiscard}>
+        Weggooien
+      </button>
+    </div>
   );
 }
 
@@ -329,7 +374,8 @@ function RecipeForm(props: RecipeFormProps) {
             Opslaan kan pas als er weer verbinding is. Wat je invult blijft op deze telefoon staan.
           </p>
         )}
-        {resumed && touched && !conflict && (
+        {draft.imported && !conflict && <Imported draft={draft} onDiscard={discard} />}
+        {resumed && touched && !conflict && !draft.imported && (
           <div className="notice row">
             <span>Je was hier nog mee bezig.</span>
             <button type="button" className="text" onClick={discard}>

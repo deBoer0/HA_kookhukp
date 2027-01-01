@@ -15,6 +15,7 @@ import {
 } from "./model";
 import { applyStockOps } from "./lots";
 import { applyShopOps } from "./groups";
+import type { Phone, WebPage } from "./shell";
 import type { Storage } from "./storage";
 
 export type Status = "connecting" | "online" | "offline" | "login";
@@ -204,6 +205,25 @@ export class Sync {
     this.mergeCookbook(changed);
     this.update();
     return changed;
+  }
+
+  /** Get a page from a website, which a page in a browser cannot do by itself. */
+  async readPage(url: string, phone?: Phone): Promise<WebPage> {
+    if (!this.connection || (!phone && this.status !== "online")) {
+      throw new RequestError("offline");
+    }
+    const answer = phone
+      ? phone.readPage(url)
+      : this.connection.sendMessagePromise<WebPage>({ type: "kookhulp/page/read", url });
+    try {
+      // A slow site says nothing about our own connection.
+      return await this.withTimeout(answer, 40_000);
+    } catch (err) {
+      const code = (err as { code?: unknown } | undefined)?.code;
+      throw new RequestError(
+        err instanceof TimeoutError ? "page_unreachable" : typeof code === "string" ? code : "offline",
+      );
+    }
   }
 
   private mergeCookbook(changed: Partial<CookbookRows>): void {
@@ -431,10 +451,10 @@ export class Sync {
     }, this.retryDelay);
   }
 
-  private withTimeout<T>(promise: Promise<T>): Promise<T> {
+  private withTimeout<T>(promise: Promise<T>, time = this.timeout): Promise<T> {
     let timer: ReturnType<typeof setTimeout>;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new TimeoutError()), this.timeout);
+      timer = setTimeout(() => reject(new TimeoutError()), time);
     });
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
   }
