@@ -1,5 +1,7 @@
 """Tests for Kookhulp inside Home Assistant."""
 
+import json
+from pathlib import Path
 from typing import Any
 
 from homeassistant.config_entries import SOURCE_USER
@@ -225,3 +227,20 @@ async def test_backup_writes_copy(hass: HomeAssistant, entry: MockConfigEntry) -
     await async_pre_backup(hass)
     copy = entry.runtime_data._database.copy_path
     assert copy.read_bytes().startswith(b"SQLite format 3")
+
+
+async def test_recipes_from_a_file(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """Recipes of someone else can be added here too."""
+    client = await hass_ws_client(hass)
+    shared = json.loads((Path(__file__).parent / "shared_recipes.json").read_text())
+    data = {key: shared[key] for key in ("recipes", "products")}
+    await client.send_json_auto_id({"type": "kookhulp/recipe/import", **data})
+    result = (await client.receive_json())["result"]
+    assert [row["name"] for row in result["recipes"]] == [
+        "Pasta bolognese",
+        "Tomatensaus",
+        "Pesto",
+    ]
+    assert len(result["products"]) == 3

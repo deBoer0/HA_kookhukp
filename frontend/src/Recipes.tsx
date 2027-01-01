@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatAmount } from "./amounts";
 import {
   byId,
@@ -10,6 +10,7 @@ import {
   KINDS,
 } from "./model";
 import { flatten } from "./parts";
+import { fileName, fromFile, shareFile, toFile } from "./share";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { familyOf, isFor, mainRecipes } from "./variants";
 
@@ -18,8 +19,8 @@ export const requestProblem = (code: string) =>
   code === "offline"
     ? "Geen verbinding met de server. Probeer het opnieuw zodra er weer verbinding is."
     : code === "not_found"
-      ? "Dit bestaat niet meer op de server."
-      : "De server heeft dit geweigerd. Er is niets opgeslagen.";
+      ? "Dit bestaat niet meer."
+      : "Dit is geweigerd. Er is niets opgeslagen.";
 
 const normalize = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("nl");
@@ -150,10 +151,110 @@ export function Recipes({ kind }: { kind?: Kind }) {
                 ))}
               </ul>
             )}
+            <ShareRecipes cookbook={cookbook} />
           </>
         )}
       </main>
     </>
+  );
+}
+
+/** Returns what sends these recipes to someone else. */
+function useShare(chosen: Recipe[], title: string) {
+  const { state, phone, showToast } = useShell();
+  return () => {
+    if (state.cookbook) {
+      const text = toFile(chosen, state.cookbook);
+      void shareFile(fileName(title), text, phone).then(
+        (said) => said && showToast({ text: said }),
+      );
+    }
+  };
+}
+
+function ShareButton({ recipe }: { recipe: Recipe }) {
+  const share = useShare([recipe], recipe.name);
+  return (
+    <button type="button" className="secondary" onClick={share}>
+      Delen
+    </button>
+  );
+}
+
+/** Send all recipes to someone else who uses Kookhulp, or add those of someone else. */
+function ShareRecipes({ cookbook }: { cookbook: CookbookRows }) {
+  const { sync, state, showToast } = useShell();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const share = useShare(cookbook.recipes, "alle recepten");
+  const input = useRef<HTMLInputElement>(null);
+
+  const add = async (file: File) => {
+    setBusy(true);
+    setProblem("");
+    try {
+      const shared = fromFile(await file.text());
+      const { recipes } = await sync.request({ type: "kookhulp/recipe/import", ...shared });
+      const known = shared.recipes.length - recipes.length;
+      const added =
+        recipes.length === 0
+          ? "Geen nieuwe recepten."
+          : recipes.length === 1
+            ? `${recipes[0]!.name} toegevoegd.`
+            : `${recipes.length} recepten toegevoegd.`;
+      const same = known === 1 ? "1 stond er al." : `${known} stonden er al.`;
+      showToast({ text: known ? `${added} ${same}` : added });
+    } catch (err) {
+      const { code, message } = err as { code?: string; message: string };
+      setProblem(
+        code === "invalid_file" || code === "invalid_format"
+          ? "Er klopt iets niet in dit bestand. Er is niets toegevoegd."
+          : code
+            ? requestProblem(code)
+            : message,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="spaced">
+      {problem && (
+        <p className="notice warning" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="chips">
+        {cookbook.recipes.length > 0 && (
+          <button type="button" className="text" onClick={share}>
+            Alle recepten delen
+          </button>
+        )}
+        <button
+          type="button"
+          className="text"
+          disabled={busy || state.status !== "online"}
+          onClick={() => input.current?.click()}
+        >
+          {busy ? "Importeren…" : "Recepten importeren"}
+        </button>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        aria-label="Bestand met recepten"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          // So that the same file can be chosen again.
+          event.target.value = "";
+          if (file) {
+            void add(file);
+          }
+        }}
+      />
+    </section>
   );
 }
 
@@ -329,6 +430,7 @@ export function RecipePage({ id, servings: planned }: RecipePageProps) {
           >
             Variant maken
           </button>
+          <ShareButton recipe={recipe} />
         </div>
 
         <h2 className="spaced">Bereiding</h2>

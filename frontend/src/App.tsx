@@ -8,7 +8,8 @@ import { EditRecipe } from "./RecipeForm";
 import { RecipePage, Recipes } from "./Recipes";
 import { Shopping } from "./Shopping";
 import { Shops } from "./Shops";
-import { Icon, icons, type Shell, ShellContext, type Toast, type View } from "./shell";
+import { Settings } from "./Settings";
+import { Icon, icons, type Phone, type Shell, ShellContext, type Toast, type View } from "./shell";
 import { Stock, StockProduct } from "./Stock";
 import type { Sync } from "./sync";
 import { WeeklyProducts } from "./WeeklyProducts";
@@ -17,9 +18,10 @@ interface Props {
   sync: Sync;
   onLogin?: () => void;
   onMenu?: () => void;
+  phone?: Phone;
 }
 
-export function App({ sync, onLogin, onMenu }: Props) {
+export function App({ sync, onLogin, onMenu, phone }: Props) {
   const state = useSyncExternalStore(sync.subscribe, sync.getState);
   const { view, navigate, back } = useNavigation();
   const [toast, setToast] = useState<Toast | null>(null);
@@ -32,8 +34,8 @@ export function App({ sync, onLogin, onMenu }: Props) {
   }, [toast]);
 
   const shell = useMemo<Shell>(
-    () => ({ sync, state, showToast: setToast, navigate, back, onMenu }),
-    [sync, state, navigate, back, onMenu],
+    () => ({ sync, state, showToast: setToast, navigate, back, onMenu, phone }),
+    [sync, state, navigate, back, onMenu, phone],
   );
   const tab = tabOf(view);
   // Going from tab to tab does not make the way back longer.
@@ -47,13 +49,14 @@ export function App({ sync, onLogin, onMenu }: Props) {
           <div className="notices">
             {state.problem === "storage" && (
               <p className="notice warning" role="alert">
-                Deze telefoon kan niets bewaren. Zonder bereik gaan wijzigingen verloren zodra je
-                de app sluit.
+                {phone
+                  ? "Deze telefoon kan niets bewaren. Maak ruimte vrij en open de app opnieuw."
+                  : "Deze telefoon kan niets bewaren. Zonder bereik gaan wijzigingen verloren zodra je de app sluit."}
               </p>
             )}
             {state.problem === "rejected" && (
               <p className="notice warning" role="alert">
-                Een wijziging is geweigerd door de server en niet opgeslagen. Controleer de lijst.
+                Een wijziging is geweigerd en niet opgeslagen. Controleer de lijst.
               </p>
             )}
             {state.status === "login" && onLogin && (
@@ -71,9 +74,17 @@ export function App({ sync, onLogin, onMenu }: Props) {
           </div>
         )}
 
+        {phone && state.status === "offline" && (
+          <div className="notices">
+            <p className="notice warning" role="alert">
+              Kookhulp kan de gegevens niet openen. Sluit de app en open hem opnieuw.
+            </p>
+          </div>
+        )}
+
         <Page view={view} />
 
-        {!view.page.startsWith("edit") && (
+        {!view.page.startsWith("edit") && view.page !== "settings" && (
           <nav>
             <Tab
               label="Boodschappen"
@@ -139,6 +150,8 @@ function Page({ view }: { view: View }) {
       return <Shopping />;
     case "shops":
       return <Shops />;
+    case "settings":
+      return <Settings />;
     case "put-away":
       return <PutAway />;
     case "stock":

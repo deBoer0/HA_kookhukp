@@ -2,16 +2,17 @@
 
 import asyncio
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
-from uuid import uuid4
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .allocation import LEFTOVER_DAYS, find_thaws
+from .allocation import find_thaws
+from .commands import read_all
 from .const import SIGNAL_CHANGED
 from .database import Database
+from .reminders import thaw_ops
 from .settings import Settings
 from .validation import Changes
 
@@ -54,14 +55,7 @@ class Store:
             on_read(await self._hass.async_add_executor_job(self._read))
 
     def _read(self) -> Changes:
-        return {
-            "items": self._database.shopping_items(),
-            **self._database.cookbook.read(),
-            **self._database.planning.read(),
-            "stock": self._database.stock.read(),
-            **self._database.shops.read(),
-            "settings": [self._settings.as_row()],
-        }
+        return read_all(self._database, self._settings)
 
     @callback
     def async_set_settings(self, settings: Settings) -> None:
@@ -93,22 +87,7 @@ class Store:
         def move() -> tuple[dict[str, Any] | None, Changes]:
             for thaw in find_thaws(self._read(), settings.meal_times, now):
                 if thaw["meal"]["id"] == meal_id:
-                    ops = [
-                        {
-                            "op_id": uuid4().hex,
-                            "type": "stock_move",
-                            "id": part["lot"]["id"],
-                            "new_id": uuid4().hex,
-                            "amount": part["amount"],
-                            "place": "fridge",
-                            "best_before": (
-                                now.date() + timedelta(days=LEFTOVER_DAYS)
-                            ).isoformat()
-                            if part["product"].get("leftover")
-                            else None,
-                        }
-                        for part in thaw["parts"]
-                    ]
+                    ops = thaw_ops(thaw, now)
                     return thaw, self._database.apply_shopping_ops(ops, user_id)[0]
             return None, {}
 

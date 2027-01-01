@@ -16,8 +16,8 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
 from .const import PANEL_URL_PATH, SIGNAL_CHANGED
+from .reminders import last_reminder, names, next_moment, texts
 from .settings import Settings
-from .stock import format_size
 from .store import Store
 from .validation import Changes
 
@@ -25,19 +25,15 @@ _LOGGER = logging.getLogger(__name__)
 
 EVENT_ACTION = "mobile_app_notification_action"
 ACTION_PREFIX = "KOOKHULP_THAWED_"
-# Nobody has to wake up for the last reminder.
-_MORNING = time(7)
 # A last reminder that a restart got in the way of can still come this much later.
 _CATCH_UP = timedelta(hours=1)
-_DAYS = [
-    "maandag",
-    "dinsdag",
-    "woensdag",
-    "donderdag",
-    "vrijdag",
-    "zaterdag",
-    "zondag",
-]
+
+
+@callback
+def async_available_phones(hass: HomeAssistant) -> list[str]:
+    """Return the notify services of the phones with the companion app."""
+    services = hass.services.async_services_for_domain("notify")
+    return sorted(name for name in services if name.startswith("mobile_app_"))
 
 
 class ThawReminder:
@@ -73,24 +69,12 @@ class ThawReminder:
     async def async_remind(self, now: datetime) -> None:
         """Send a reminder for what cannot wait until the next first reminder."""
         now = dt_util.as_local(now)
-        at = time.fromisoformat(self._settings.remind_at)
-        following = datetime.combine(now.date(), at, now.tzinfo)
         # The second reminder comes a little later, but is about the same meals.
-        if following <= now:
-            following = datetime.combine(now.date() + timedelta(days=1), at, now.tzinfo)
+        following = next_moment(now, self._settings.remind_at)
         for thaw in await self._store.async_find_thaws(self._settings, now):
             if thaw["latest"] < following:
                 self._shown.add(thaw["meal"]["id"])
-                await self._async_send(thaw["meal"]["id"], *_texts(thaw, now), True)
-
-    def _last_reminder(self, latest: datetime) -> datetime:
-        """Return when to say that this is the last moment."""
-        end = time.fromisoformat(self._settings.remind_again_at)
-        if latest.time() > max(end, _MORNING):
-            latest += timedelta(days=1)
-        elif latest.time() >= _MORNING:
-            return latest
-        return datetime.combine(latest.date(), _MORNING, latest.tzinfo)
+                await self._async_send(thaw["meal"]["id"], *texts(thaw, now), True)
 
     @callback
     def _async_stop_last(self) -> None:
@@ -110,17 +94,17 @@ class ThawReminder:
         thaws = await self._store.async_find_thaws(self._settings, now)
         usual = {self._settings.remind_at, self._settings.remind_again_at}
         for thaw in thaws:
-            moment = self._last_reminder(thaw["latest"])
+            moment = last_reminder(thaw["latest"], self._settings)
             # At the usual times there is a reminder already.
             if now - late < moment <= now and f"{moment:%H:%M}" not in usual:
                 self._shown.add(thaw["meal"]["id"])
-                await self._async_send(thaw["meal"]["id"], *_texts(thaw, now), True)
+                await self._async_send(thaw["meal"]["id"], *texts(thaw, now), True)
         self._async_plan_last(thaws, now)
 
     @callback
     def _async_plan_last(self, thaws: list[dict[str, Any]], now: datetime) -> None:
         self._async_stop_last()
-        moments = [self._last_reminder(thaw["latest"]) for thaw in thaws]
+        moments = [last_reminder(thaw["latest"], self._settings) for thaw in thaws]
         if ahead := [moment for moment in moments if moment > now]:
             self._cancel_last = async_track_point_in_time(
                 self._hass, self._async_on_last, min(ahead)
@@ -142,7 +126,7 @@ class ThawReminder:
             title, message = "Al geregeld", "Hier hoeft niets meer voor te ontdooien."
         else:
             title = f"Geregeld{by}"
-            message = f"{_names(thaw)} ligt nu in de koelkast."
+            message = f"{names(thaw)} ligt nu in de koelkast."
         await self._async_send(meal_id, title, message, False)
 
     async def _async_on_change(self, changes: Changes) -> None:
@@ -157,6 +141,11 @@ class ThawReminder:
         for meal_id in self._shown - {thaw["meal"]["id"] for thaw in thaws}:
             self._shown.discard(meal_id)
             await self._async_send(meal_id, None, "clear_notification", False)
+
+    @callback
+    def _phones(self) -> list[str]:
+        """Return where to send reminders: to all phones unless some are chosen."""
+        return self._settings.chosen_phones or async_available_phones(self._hass)
 
     async def _async_send(
         self, meal_id: str, title: str | None, message: str, with_button: bool
@@ -179,48 +168,10 @@ class ThawReminder:
         content = {"message": message, "data": data}
         if title is not None:
             content["title"] = title
-        for service in self._settings.phones(self._hass):
+        for service in self._phones():
             try:
                 await self._hass.services.async_call(
                     "notify", service, content, blocking=True
                 )
             except Exception as err:  # The other phone must still get it.
                 _LOGGER.error("No reminder sent to %s: %s", service, err)
-
-
-def _names(thaw: dict[str, Any]) -> str:
-    names = list(dict.fromkeys(part["product"]["name"] for part in thaw["parts"]))
-    return " en ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
-
-
-def _moment(moment: datetime, now: datetime) -> str:
-    days = (moment.date() - now.date()).days
-    day = {0: "vandaag", 1: "morgen"}.get(days, _DAYS[moment.weekday()])
-    return f"{day} om {moment:%H:%M}"
-
-
-def _size(amount: float, product: dict[str, Any]) -> str:
-    if product.get("leftover"):
-        return "1 portie" if amount == 1 else format_size(amount, "porties")
-    return format_size(amount, product["unit"])
-
-
-def _texts(thaw: dict[str, Any], now: datetime) -> tuple[str, str]:
-    """Return the title and the message."""
-    amounts = []
-    for part in thaw["parts"]:
-        amount = part["amount"] or part["lot"]["amount"]
-        name = part["product"]["name"]
-        amounts.append(f"{name} ({_size(amount, part['product'])})" if amount else name)
-    meal = thaw["meal"]
-    if now - thaw["latest"] >= timedelta(minutes=1):
-        until = "Het ontdooit misschien niet meer op tijd, dus haal het er meteen uit."
-    elif now >= thaw["latest"]:
-        until = "Dit is het laatste moment, dus haal het er nu uit."
-    else:
-        until = f"Uiterlijk {_moment(thaw['latest'], now)} uit de vriezer."
-    return (
-        f"Haal uit de vriezer: {_names(thaw)}",
-        f"{', '.join(amounts)} voor {meal['name']}, "
-        f"{_moment(meal['eaten_at'], now)}. {until}",
-    )

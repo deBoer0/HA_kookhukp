@@ -4,6 +4,8 @@ import type { State, Sync } from "./sync";
 
 export type View =
   | { page: "shopping" | "products" | "weekly" | "make-list" | "stock" | "put-away" | "shops" }
+  /** Only in the app on one phone. */
+  | { page: "settings" }
   /** The week that starts on this monday, or the current one. */
   | { page: "planning"; week?: string }
   /** Only those for this meal. */
@@ -32,6 +34,18 @@ export interface Toast {
   undo?: () => void;
 }
 
+/** What the app on one phone can ask of Android. */
+export interface Phone {
+  /** Whether the reminders can be seen. */
+  notificationsAllowed: () => boolean;
+  openNotificationSettings: () => void;
+  shareFile: (name: string, text: string) => void;
+  /** Let the user choose where to keep a copy. False if they did not. */
+  saveBackup: (name: string) => Promise<boolean>;
+  /** Let the user choose a copy, and use that instead of what is here now. */
+  restoreBackup: () => Promise<boolean>;
+}
+
 /** What every page needs from the app around it. */
 export interface Shell {
   sync: Sync;
@@ -41,6 +55,8 @@ export interface Shell {
   navigate: (view: View, replace?: boolean) => void;
   back: () => void;
   onMenu?: () => void;
+  /** Only in the app on one phone, which has no connection to show. */
+  phone?: Phone;
 }
 
 export const ShellContext = createContext<Shell | null>(null);
@@ -72,6 +88,8 @@ export const icons = {
     "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v6h14V5zm0 8v6h14v-6zm5-6h4v2h-4zm0 8h4v2h-4z",
   drag: "M4 7h16v2H4zm0 4h16v2H4zm0 4h16v2H4z",
   remove: "M5 11h14v2H5z",
+  settings:
+    "M3 17v2h6v-2zm0-12v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z",
 };
 
 interface HeaderProps {
@@ -83,7 +101,7 @@ interface HeaderProps {
 }
 
 export function Header({ title, withBack, children }: HeaderProps) {
-  const { state, back, onMenu } = useShell();
+  const { state, back, navigate, onMenu, phone } = useShell();
   return (
     <header>
       {withBack ? (
@@ -98,7 +116,17 @@ export function Header({ title, withBack, children }: HeaderProps) {
         )
       )}
       <h1>{title}</h1>
-      {children ?? <SyncStatus state={state} />}
+      {children ?? (!phone && <SyncStatus state={state} />)}
+      {phone && !withBack && (
+        <button
+          type="button"
+          className="icon"
+          aria-label="Instellingen"
+          onClick={() => navigate({ page: "settings" })}
+        >
+          <Icon path={icons.settings} />
+        </button>
+      )}
     </header>
   );
 }
@@ -128,9 +156,12 @@ function SyncStatus({ state }: { state: State }) {
 
 /** Shown while a page has nothing to show, because it was never received. */
 export function NoData() {
-  const { state } = useShell();
+  const { state, phone } = useShell();
   if (!state.loaded || state.status === "login") {
     return null;
+  }
+  if (phone) {
+    return <p className="empty">Gegevens openen…</p>;
   }
   return (
     <p className="empty">

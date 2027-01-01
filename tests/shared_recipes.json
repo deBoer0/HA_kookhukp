@@ -1,0 +1,39 @@
+{
+  "kookhulp": "recepten",
+  "version": 1,
+  "recipes": [
+    {
+      "id": "bolognese", "name": "Pasta bolognese", "variant_of": null, "kinds": ["dinner"], "sauces": ["pesto"],
+      "servings": 2, "minutes": 30, "method": "Kook de pasta.", "source": "Oma",
+      "ingredients": [
+        { "product_id": "pasta", "part_id": null, "amount": 200, "unit": "g", "note": "", "optional": false },
+        { "product_id": null, "part_id": "tomatensaus", "amount": 2, "unit": "", "note": "", "optional": false }
+      ]
+    },
+    {
+      "id": "tomatensaus", "name": "Tomatensaus", "variant_of": null, "kinds": ["sauce"], "sauces": [],
+      "servings": 4, "minutes": null, "method": "", "source": "",
+      "ingredients": [
+        { "product_id": "ui", "part_id": null, "amount": 1, "unit": "stuks", "note": "fijn", "optional": true }
+      ]
+    },
+    {
+      "id": "pesto", "name": "Pesto", "variant_of": null, "kinds": ["sauce"], "sauces": [],
+      "servings": 2, "minutes": null, "method": "", "source": "", "ingredients": []
+    }
+  ],
+  "products": [
+    {
+      "id": "pasta", "name": "Pasta", "unit": "g", "units": [{ "name": "pak", "amount": 500 }], "aliases": ["spaghetti"],
+      "substitutes": [], "teaspoon": null, "always_there": false, "counted": true, "thaw_hours": null, "opened_days": 90
+    },
+    {
+      "id": "ui", "name": "Ui", "unit": "stuks", "units": [], "aliases": ["uien"],
+      "substitutes": ["rode-ui"], "teaspoon": null, "always_there": false, "counted": true, "thaw_hours": null, "opened_days": null
+    },
+    {
+      "id": "rode-ui", "name": "Rode ui", "unit": "stuks", "units": [], "aliases": [],
+      "substitutes": [], "teaspoon": null, "always_there": false, "counted": true, "thaw_hours": null, "opened_days": null
+    }
+  ]
+}

@@ -23,8 +23,8 @@ from .settings import (
     CONF_PHONES,
     CONF_SERVINGS,
     DEFAULT_TIMES,
-    async_available_phones,
 )
+from .thaw import async_available_phones
 
 
 class KookhulpConfigFlow(ConfigFlow, domain=DOMAIN):

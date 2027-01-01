@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the database. The rest is made again from it. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="kookhulp/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="kookhulp/" />
+    </device-transfer>
+</data-extraction-rules>
