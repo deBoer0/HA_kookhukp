@@ -51,6 +51,8 @@ interface Options {
    * Assistant, and must not break it off.
    */
   ownsConnection: boolean;
+  /** The data is on this phone, so reception does not matter. */
+  local?: boolean;
   timeout?: number;
   retryDelay?: number;
   pingInterval?: number;
@@ -158,8 +160,10 @@ export class Sync {
     this.loaded = true;
     this.update();
 
-    window.addEventListener("online", this.wakeUp);
-    window.addEventListener("offline", this.connectionFailed);
+    if (!this.options.local) {
+      window.addEventListener("online", this.wakeUp);
+      window.addEventListener("offline", this.connectionFailed);
+    }
     document.addEventListener("visibilitychange", this.wakeUp);
     setInterval(this.wakeUp, this.options.pingInterval ?? 20_000);
     await this.openConnection();

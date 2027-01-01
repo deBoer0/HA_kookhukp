@@ -1,0 +1,12 @@
+allocation
+commands
+cookbook
+database
+planning
+reminders
+sauces
+settings
+shops
+spoons
+stock
+validation

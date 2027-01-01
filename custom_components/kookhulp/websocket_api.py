@@ -1,6 +1,5 @@
 """Websocket commands for the app."""
 
-from collections.abc import Callable
 from typing import Any
 
 from homeassistant.components import websocket_api
@@ -8,51 +7,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
+from .commands import CHANGES, SERVINGS, Change, all_kinds
 from .const import DOMAIN, SIGNAL_CHANGED
-from .cookbook import SAVE_PRODUCT, SAVE_RECIPE
-from .database import Database
-from .planning import SAVE_MEAL, SAVE_WEEKLY, SET_LISTED
 from .settings import CONF_SERVINGS, Settings
-from .shops import SAVE_SHOP
 from .store import Store
-from .validation import SET_REMOVED, Changes, RefusedError
-
-type Change = Callable[[Database, dict[str, Any], str | None], Changes]
-
-# These need a connection, unlike changes of the shopping list.
-_CHANGES: list[tuple[str, dict[Any, Any], Change]] = [
-    ("product/save", SAVE_PRODUCT, lambda db, *args: db.cookbook.save_product(*args)),
-    (
-        "product/set_removed",
-        SET_REMOVED,
-        lambda db, *args: db.cookbook.set_product_removed(*args),
-    ),
-    ("recipe/save", SAVE_RECIPE, lambda db, *args: db.cookbook.save_recipe(*args)),
-    (
-        "recipe/set_removed",
-        SET_REMOVED,
-        lambda db, *args: db.cookbook.set_recipe_removed(*args),
-    ),
-    ("meal/save", SAVE_MEAL, lambda db, *args: db.planning.save_meal(*args)),
-    (
-        "meal/set_removed",
-        SET_REMOVED,
-        lambda db, *args: db.planning.set_meal_removed(*args),
-    ),
-    ("weekly/save", SAVE_WEEKLY, lambda db, *args: db.planning.save_weekly(*args)),
-    (
-        "weekly/set_removed",
-        SET_REMOVED,
-        lambda db, *args: db.planning.set_weekly_removed(*args),
-    ),
-    (
-        "planning/set_listed",
-        SET_LISTED,
-        lambda db, *args: db.planning.set_listed(*args),
-    ),
-    ("shop/save", SAVE_SHOP, lambda db, *args: db.shops.save(*args)),
-    ("shop/set_removed", SET_REMOVED, lambda db, *args: db.shops.set_removed(*args)),
-]
+from .validation import Changes, RefusedError
 
 
 @callback
@@ -61,7 +20,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_shopping_subscribe)
     websocket_api.async_register_command(hass, ws_shopping_apply)
     websocket_api.async_register_command(hass, ws_settings_save)
-    for command, schema, change in _CHANGES:
+    for command, schema, change in CHANGES:
         _register_change(hass, command, schema, change)
 
 
@@ -75,12 +34,6 @@ def _get_store(
         return None
     store: Store = entries[0].runtime_data
     return store
-
-
-def _all_kinds(changes: Changes) -> Changes:
-    """Fill in the kinds without a change, so the app does not have to check."""
-    kinds = ["items", "products", "recipes", "meals", "weekly", "stock", "shops"]
-    return {kind: changes.get(kind, []) for kind in [*kinds, "settings"]}
 
 
 async def _async_user_names(hass: HomeAssistant) -> dict[str, str]:
@@ -112,7 +65,7 @@ async def ws_shopping_subscribe(
     def send_changes(changes: Changes) -> None:
         connection.send_event(
             msg["id"],
-            {"type": "changes", **_all_kinds(changes)},
+            {"type": "changes", **all_kinds(changes)},
         )
 
     @callback
@@ -154,7 +107,7 @@ async def ws_shopping_apply(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "kookhulp/settings/save",
-        vol.Required("servings"): vol.All(int, vol.Range(min=1, max=100)),
+        vol.Required("servings"): SERVINGS,
     }
 )
 @callback
@@ -171,7 +124,7 @@ def ws_settings_save(
     hass.config_entries.async_update_entry(entry, options=options)
     settings = Settings.from_options(options)
     store.async_set_settings(settings)
-    connection.send_result(msg["id"], _all_kinds({"settings": [settings.as_row()]}))
+    connection.send_result(msg["id"], all_kinds({"settings": [settings.as_row()]}))
 
 
 def _register_change(
@@ -196,7 +149,7 @@ def _register_change(
 
         @callback
         def send_result(changes: Changes) -> None:
-            connection.send_result(msg["id"], _all_kinds(changes))
+            connection.send_result(msg["id"], all_kinds(changes))
 
         try:
             await store.async_change(change, msg, connection.user.id, send_result)

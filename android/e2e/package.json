@@ -1,0 +1,7 @@
+{
+  "name": "kookhulp-android-e2e",
+  "private": true,
+  "dependencies": {
+    "playwright": "^1.57.0"
+  }
+}

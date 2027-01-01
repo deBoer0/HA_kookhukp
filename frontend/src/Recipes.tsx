@@ -18,8 +18,8 @@ export const requestProblem = (code: string) =>
   code === "offline"
     ? "Geen verbinding met de server. Probeer het opnieuw zodra er weer verbinding is."
     : code === "not_found"
-      ? "Dit bestaat niet meer op de server."
-      : "De server heeft dit geweigerd. Er is niets opgeslagen.";
+      ? "Dit bestaat niet meer."
+      : "Dit is geweigerd. Er is niets opgeslagen.";
 
 const normalize = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("nl");

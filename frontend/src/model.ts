@@ -122,17 +122,21 @@ export interface Shop {
   rev: number;
 }
 
-/** What is set in Home Assistant. There is one of these. */
+/** What is set in Home Assistant, or in the app on one phone. There is one of these. */
 export interface Settings {
   id: string;
   /** Dessert has none: it comes with dinner. */
   meal_times: Record<Exclude<Slot, "dessert">, string>;
   remind_at: string;
+  /** Missing before version 0.18.0. */
+  remind_again_at?: string;
   /** For how many people a meal is planned. Missing before version 0.15.0. */
   servings?: number | null;
   removed: boolean;
   rev: number;
 }
+
+export type LocalTime = keyof Settings["meal_times"] | "remind_at" | "remind_again_at";
 
 /** Either a product, or another recipe of which the amount is in servings. */
 export interface Ingredient {
@@ -270,6 +274,8 @@ export type CookbookRequest =
     }
   | { type: "kookhulp/shop/save"; key: string; base_rev: number; shop: Pick<Shop, "name"> }
   | { type: "kookhulp/settings/save"; servings: number }
+  /** Only in the app on one phone. Home Assistant has its own page for this. */
+  | ({ type: "kookhulp/settings/save" } & Record<LocalTime, string>)
   | { type: "kookhulp/planning/set_listed"; date: string; meals: string[]; weekly: string[] }
   | {
       type: `kookhulp/${"recipe" | "product" | "meal" | "weekly" | "shop"}/set_removed`;
