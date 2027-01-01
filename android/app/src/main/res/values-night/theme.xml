@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The same as --ground in styles.css. -->
+    <!-- The background in styles.css. -->
     <color name="ground">#121a16</color>
 
     <style name="Kookhulp" parent="android:Theme.Material.NoActionBar">
