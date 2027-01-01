@@ -17,6 +17,18 @@ const shell = (command) => adb("shell", command).toString();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const shot = (name) => writeFileSync(join(SHOTS, `${name}.png`), adb("exec-out", "screencap", "-p"));
 
+/** Show what there is to know when something goes wrong. */
+function report() {
+  shot("failed");
+  shell("uiautomator dump /sdcard/ui.xml || true");
+  const texts = shell("cat /sdcard/ui.xml || true").matchAll(/ (?:text|content-desc)="([^"]+)"/g);
+  console.log("On the screen:", [...texts].map(([, text]) => text).join(" | "));
+  console.log(shell("dumpsys activity activities | grep -i resumed || true"));
+  console.log(shell(`dumpsys alarm | grep -A4 ${PKG} | head -40 || true`));
+  console.log(shell("logcat -d -b crash | tail -80"));
+  console.log(shell(`logcat -d | grep -iE "kookhulp|python" | tail -80 || true`));
+}
+
 async function until(what, check, seconds = 60) {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
@@ -27,9 +39,7 @@ async function until(what, check, seconds = 60) {
     }
     await sleep(1000);
   }
-  shot("failed");
-  console.log(shell(`dumpsys alarm | grep -A4 ${PKG} | head -40`));
-  console.log(shell("logcat -d -t 300 *:W"));
+  report();
   throw new Error(`Not seen in time: ${what}`);
 }
 
@@ -119,7 +129,7 @@ async function closeApp(device) {
   adb("install", "-r", APK);
   shell("cmd package compile -m speed -f " + PKG);
   // The user gets this question the first time.
-  shell(`am start -W -n ${PKG}/.MainActivity`);
+  console.log(shell(`am start -W -n ${PKG}/.MainActivity`));
   await until("the question about notifications", () => tap("Allow"), 90);
 
   let { device, page } = await open();
@@ -195,5 +205,8 @@ async function closeApp(device) {
   process.exit(0);
 })().catch((err) => {
   console.error(err);
+  if (!err.message.startsWith("Not seen in time")) {
+    report();
+  }
   process.exit(1);
 });
