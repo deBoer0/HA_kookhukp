@@ -12,6 +12,7 @@ from .cookbook import SAVE_PRODUCT, SAVE_RECIPE
 from .database import Database
 from .planning import SAVE_MEAL, SAVE_WEEKLY, SET_LISTED
 from .settings import Settings
+from .sharing import IMPORT_RECIPES, import_recipes
 from .shops import SAVE_SHOP
 from .validation import SET_REMOVED, Changes
 
@@ -33,6 +34,7 @@ CHANGES: list[tuple[str, dict[Any, Any], Change]] = [
         SET_REMOVED,
         lambda db, *args: db.cookbook.set_recipe_removed(*args),
     ),
+    ("recipe/import", IMPORT_RECIPES, import_recipes),
     ("meal/save", SAVE_MEAL, lambda db, *args: db.planning.save_meal(*args)),
     (
         "meal/set_removed",

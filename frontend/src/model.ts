@@ -1,4 +1,5 @@
 import type { BaseUnit, Purchase } from "./amounts";
+import type { Shared } from "./share";
 
 export interface Item {
   id: string;
@@ -250,6 +251,7 @@ export type CookbookRequest =
       recipe: Omit<Recipe, "id" | "added_by" | "changed_by" | "removed" | "rev">;
       new_products: NewProduct[];
     }
+  | ({ type: "kookhulp/recipe/import" } & Shared)
   | {
       type: "kookhulp/product/save";
       key: string;

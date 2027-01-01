@@ -45,6 +45,16 @@ export class Storage {
     await (await this.db).put("keyval", rows, "cookbook");
   }
 
+  /** Forget everything, because it is about other data. */
+  async clear(): Promise<void> {
+    const tx = (await this.db).transaction(["keyval", "outbox"], "readwrite");
+    await Promise.all([
+      tx.objectStore("keyval").clear(),
+      tx.objectStore("outbox").clear(),
+      tx.done,
+    ]);
+  }
+
   /** What someone typed but did not save yet. */
   async loadDraft<T>(key: string): Promise<T | undefined> {
     return (await (await this.db).get("keyval", `draft:${key}`)) as T | undefined;

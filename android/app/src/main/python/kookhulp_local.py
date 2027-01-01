@@ -1,15 +1,18 @@
 """Kookhulp for one phone, without Home Assistant.
 
 The phone calls handle() for what the app asks, thawed() for the button on a
-reminder and check() when an alarm goes off. Each of them answers with JSON, which
-also says which notifications to show or take away, and when to call check() again.
-The phone makes sure that only one call runs at a time.
+reminder, check() when an alarm goes off, and backup() and restore() for a copy of
+everything. Each of them answers with JSON, which also says which notifications to
+show or take away, and when to call check() again. The phone makes sure that only one
+call runs at a time.
 """
 
 from datetime import datetime
 import json
 import logging
 from pathlib import Path
+import shutil
+import sqlite3
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -22,7 +25,7 @@ from custom_components.kookhulp.commands import (
     all_kinds,
     read_all,
 )
-from custom_components.kookhulp.database import Database
+from custom_components.kookhulp.database import SCHEMA_VERSION, Database
 from custom_components.kookhulp.reminders import (
     last_reminder,
     names,
@@ -62,6 +65,9 @@ class Local:
     def __init__(self, path: str) -> None:
         """Open the database."""
         self._database = Database(Path(path))
+        self._open()
+
+    def _open(self) -> None:
         self._database.open()
         self._database.conn.execute(_SCHEMA)
 
@@ -107,6 +113,44 @@ class Local:
         self._save("shown", [key for key in self._load("shown", []) if key != meal_id])
         show.append({"meal_id": meal_id, "title": title, "text": text, "button": False})
         return self._reply(now, show, {"changes": all_kinds(changes)})
+
+    def backup(self, path: str, zone: str) -> str:
+        """Write a copy of everything to a file that does not exist yet."""
+        now = _now(zone)
+        show = self._due(now)
+        self._database.conn.execute("VACUUM INTO ?", (path,))
+        return self._reply(now, show, {"result": True})
+
+    def restore(self, path: str, zone: str) -> str:
+        """Use such a copy instead of what is here now."""
+        now = _now(zone)
+        if problem := _problem_with(path):
+            return self._reply(now, self._due(now), {"error": problem})
+        # The notifications of now are about other meals.
+        clear = self._load("shown", [])
+        current = self._database.path
+        before = current.with_name("before-restore.db")
+        self._database.close()
+        try:
+            shutil.copyfile(current, before)
+            # A phone that stops halfway still has one of the two.
+            incoming = current.with_name("restore.tmp")
+            shutil.copyfile(path, incoming)
+            incoming.replace(current)
+            self._open()
+        except sqlite3.Error, OSError:
+            _LOGGER.exception("Cannot use this backup")
+            self._database.close()
+            if before.exists():
+                before.replace(current)
+            self._open()
+            return self._reply(now, self._due(now), {"error": "invalid_backup"})
+        before.unlink(missing_ok=True)
+        # What was due when the copy was made is long over.
+        self._save("checked_at", now.timestamp())
+        self._save("shown", [])
+        reply = json.loads(self._reply(now, [], {"result": True}))
+        return json.dumps({**reply, "clear": clear})
 
     def _answer(self, message: dict[str, Any]) -> Any:
         kind = message.get("type")
@@ -204,6 +248,28 @@ class Local:
             "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             (key, json.dumps(value)),
         )
+
+
+def _problem_with(path: str) -> str | None:
+    """Return why this file cannot be used as a backup."""
+    try:
+        conn = sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True)
+        try:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            kinds = dict(conn.execute("SELECT name, type FROM sqlite_schema"))
+            intact = conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return "invalid_backup"
+    tables = {"meta", "shopping_item", "recipe", "meal"}
+    # Version 4 is the first with everything in tables that the app knows.
+    if not intact or version < 4 or not tables <= kinds.keys():
+        return "invalid_backup"
+    # We never make these, and they would run along with every change.
+    if {"trigger", "view"} & set(kinds.values()):
+        return "invalid_backup"
+    return "newer_backup" if version > SCHEMA_VERSION else None
 
 
 def _now(zone: str) -> datetime:

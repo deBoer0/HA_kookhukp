@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { expect, test, vi } from "vitest";
-import { type Android, connectLocal } from "./local";
+import { type Android, connectionOf, LocalConnection } from "./local";
 import type { Item } from "./model";
 import { Storage } from "./storage";
 import { Sync } from "./sync";
@@ -26,7 +26,7 @@ test("keeps working without reception, and gets what a reminder changes", async 
       queueMicrotask(() => window.kookhulpAnswer(id, answer));
     },
   } as unknown as Android;
-  const sync = new Sync(new Storage("local"), () => connectLocal(android), {
+  const sync = new Sync(new Storage("local"), async () => connectionOf(new LocalConnection(android)), {
     ownsConnection: false,
     local: true,
   });

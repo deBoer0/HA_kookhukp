@@ -13,7 +13,7 @@ while read -r name; do
     cp "$root/custom_components/kookhulp/$name.py" "$package/"
 done < "$root/android/shared-modules.txt"
 cp "$root"/android/app/src/main/python/*.py "$work/"
-cp "$root/tests/allocation_cases.json" "$work/tests/"
+cp "$root"/tests/*.json "$work/tests/"
 # The others are about Home Assistant itself.
 for test in "$root"/tests/test_*.py; do
     grep -q "homeassistant" "$test" || cp "$test" "$work/tests/"

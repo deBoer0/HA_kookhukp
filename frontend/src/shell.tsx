@@ -39,6 +39,11 @@ export interface Phone {
   /** Whether the reminders can be seen. */
   notificationsAllowed: () => boolean;
   openNotificationSettings: () => void;
+  shareFile: (name: string, text: string) => void;
+  /** Let the user choose where to keep a copy. False if they did not. */
+  saveBackup: (name: string) => Promise<boolean>;
+  /** Let the user choose a copy, and use that instead of what is here now. */
+  restoreBackup: () => Promise<boolean>;
 }
 
 /** What every page needs from the app around it. */

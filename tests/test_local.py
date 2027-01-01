@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
+import sqlite3
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -201,3 +202,53 @@ def test_refused(local: Local) -> None:
     assert ask(local, "shop/save", key="x", **shop)["error"] == "name_taken"
     assert ask(local, "shop/save", key="x")["error"] == "invalid_format"
     assert ask(local, "something/else")["error"] == "invalid_format"
+
+
+def test_backup_and_restore(
+    local: Local, freezer: FrozenDateTimeFactory, tmp_path: Path
+) -> None:
+    """Everything is back as it was, also on another phone."""
+    plan_chicken(local)
+    ask(local, "settings/save", remind_at="19:00")
+    at(local, freezer, NOON.replace(hour=19))
+    before = read(local)
+    copy = tmp_path / "copy.db"
+    assert json.loads(local.backup(str(copy), ZONE))["result"] is True
+
+    freezer.move_to(NOON.replace(hour=21))
+    other = Local(str(tmp_path / "other" / "kookhulp.db"))
+    add = {"op_id": "3", "type": "add", "id": "a", "name": "Melk"}
+    for app in (local, other):
+        ask(app, "shopping/apply", ops=[add])
+        answer = json.loads(app.restore(str(copy), ZONE))
+        assert answer["result"] is True
+        assert answer["clear"] == (["m"] if app is local else [])
+        # What is still to come is announced, but not what was due before.
+        assert answer["show"] == []
+        assert when(answer) == NOON.replace(hour=22)
+        assert read(app) == before
+    other.close()
+    files = sorted(path.name for path in (tmp_path / "other").iterdir())
+    assert files == ["kookhulp.db"]
+
+
+def test_restore_of_something_else(local: Local, tmp_path: Path) -> None:
+    """Nothing changes."""
+    plan_chicken(local)
+    before = read(local)
+    text = tmp_path / "text.db"
+    text.write_text("Dit is geen database, maar wel een bestand." * 50)
+    cut = tmp_path / "cut.db"
+    local.backup(str(cut), ZONE)
+    cut.write_bytes(cut.read_bytes()[:-8192])
+    empty = tmp_path / "empty.db"
+    empty.touch()
+    for path in (text, cut, empty, tmp_path / "missing.db"):
+        answer = json.loads(local.restore(str(path), ZONE))
+        assert answer["error"] == "invalid_backup"
+    newer = tmp_path / "newer.db"
+    local.backup(str(newer), ZONE)
+    with sqlite3.connect(newer) as conn:
+        conn.execute("PRAGMA user_version = 999")
+    assert json.loads(local.restore(str(newer), ZONE))["error"] == "newer_backup"
+    assert read(local) == before

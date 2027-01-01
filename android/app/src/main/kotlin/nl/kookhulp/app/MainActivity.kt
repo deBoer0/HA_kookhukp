@@ -28,6 +28,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private val onChanged: (String) -> Unit = { call("kookhulpChanged($it)") }
 
+    private val files = Files(this) { id, answer -> call("kookhulpAnswer($id, $answer)") }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             webViewClient = Client()
+            webChromeClient = files.chooser
             addJavascriptInterface(Bridge(), "kookhulpAndroid")
         }
         val root = FrameLayout(this)
@@ -118,5 +121,14 @@ class MainActivity : ComponentActivity() {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
         )
+
+        @JavascriptInterface
+        fun shareFile(name: String, text: String) = files.share(name, text)
+
+        @JavascriptInterface
+        fun saveBackup(id: Int, name: String) = runOnUiThread { files.saveBackup(id, name) }
+
+        @JavascriptInterface
+        fun restoreBackup(id: Int) = runOnUiThread { files.restoreBackup(id) }
     }
 }

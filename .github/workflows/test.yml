@@ -90,3 +90,19 @@ jobs:
         with:
           name: screenshots
           path: android/e2e/screenshots
+      # Temporary, for whoever looks at the log.
+      - if: always()
+        working-directory: android/e2e/screenshots
+        run: |
+          pip install -q pillow
+          python -c "
+          import base64, glob, io
+          from PIL import Image
+          for name in sorted(glob.glob('*.png')):
+              out = io.BytesIO()
+              image = Image.open(name).convert('RGB')
+              image.resize((image.width // 2, image.height // 2)).save(out, 'JPEG', quality=80)
+              text = base64.b64encode(out.getvalue()).decode()
+              for start in range(0, len(text), 4000):
+                  print('SHOT', name, text[start:start + 4000])
+          "

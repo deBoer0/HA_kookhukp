@@ -24,15 +24,26 @@ object Kookhulp {
 
     /** Answer a question of the app. */
     fun ask(context: Context, message: String, onAnswer: (String) -> Unit) =
-        run(context, "handle", message) { reply ->
-            val answer = JSONObject()
-            when {
-                reply == null -> answer.put("error", "failed")
-                reply.has("error") -> answer.put("error", reply.get("error"))
-                else -> answer.put("result", reply.get("result"))
-            }
-            onAnswer(answer.toString())
+        run(context, "handle", message) { onAnswer(answer(it)) }
+
+    /** Write a copy of everything to a new file. */
+    fun backup(context: Context, file: File, onAnswer: (String) -> Unit) =
+        run(context, "backup", file.path) { onAnswer(answer(it)) }
+
+    /** Use the copy in this file instead of what is here now. */
+    fun restore(context: Context, file: File, onAnswer: (String) -> Unit) =
+        run(context, "restore", file.path) { onAnswer(answer(it)) }
+
+    /** What the page gets to know of an answer. */
+    private fun answer(reply: JSONObject?): String {
+        val answer = JSONObject()
+        when {
+            reply == null -> answer.put("error", "failed")
+            reply.has("error") -> answer.put("error", reply.get("error"))
+            else -> answer.put("result", reply.get("result"))
         }
+        return answer.toString()
+    }
 
     /** Show the reminders that are due, and set the alarm for the next. */
     fun check(context: Context, onDone: () -> Unit) = run(context, "check") { onDone() }

@@ -10,6 +10,7 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Bij het inplannen stel je in voor hoeveel porties jullie meestal koken. Een nieuwe maaltijd begint daarmee, en de hoeveelheden uit het recept rekent de app om.
 - Maak je een recept altijd net anders, maak er dan een variant van. Die hoort bij het hoofdrecept en is bij het inplannen te kiezen.
 - Een recept kan een ingrediënt van een ander recept zijn, zoals pastasaus in pasta bolognese. Voor de boodschappen en de voorraad telt de app dan de ingrediënten van beide.
+- Recepten deel je als bestand, los per recept of allemaal tegelijk, bijvoorbeeld via WhatsApp. Wie Kookhulp ook heeft, met of zonder Home Assistant, kiest “Recepten importeren” en dat bestand. Producten, sauzen en recepten die erin zitten gaan mee. Wat er onder dezelfde naam al is, blijft zoals het is.
 - Kruiden meet je in een recept met tl of el en koop je in grammen. De app rekent dat om met het gewicht van een theelepel, dat je per product kunt aanpassen.
 - Een product kan “altijd in huis” zijn, zoals water. Het komt dan niet op de boodschappenlijst en ontbreekt nooit.
 - In de planning kies je per dag wat jullie eten, met een recept of alleen een naam. “Lijst maken” zet wat daarvoor nodig is op de boodschappenlijst, samen met wat jullie elke week kopen.
@@ -62,7 +63,7 @@ Controle: zet de telefoon in vliegtuigstand, sluit de app en open hem opnieuw. D
 
 Er is ook een losse app. Die werkt zonder Home Assistant, account of internet, en deelt niets met andere telefoons. Hij heeft dezelfde schermen en geeft zelf de ontdooimeldingen. Hoe laat je eet en wanneer de meldingen komen, stel je in met de knop rechtsboven. Nodig is Android 8 of nieuwer op een telefoon met 64 bits.
 
-De app staat niet in de Play Store; je installeert een APK-bestand. Een nieuwere versie installeer je eroverheen, en de gegevens blijven dan staan. Verwijder je de app, dan zijn de gegevens weg. Alleen als op de telefoon de back-up van Google aanstaat, kan Android ze terugzetten.
+De app staat niet in de Play Store; je installeert een APK-bestand. Een nieuwere versie installeer je eroverheen, en de gegevens blijven dan staan. Verwijder je de app, dan zijn de gegevens weg. Maak daarom af en toe een back-up, bij de instellingen. Daarmee zet je alles ook over op een andere telefoon.
 
 ## Gegevens
 

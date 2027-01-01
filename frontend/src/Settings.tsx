@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { today } from "./dates";
 import { Field, SaveButton } from "./fields";
 import type { LocalTime, Settings as Saved } from "./model";
 import { Header, NoData, useShell } from "./shell";
@@ -99,8 +100,91 @@ function Form({ saved }: { saved: Saved }) {
           melding. Ligt het er dan nog in, dan komt er ook een op het laatste moment.
         </p>
         {fields(REMINDERS)}
+        <Backup />
       </main>
     </div>
+  );
+}
+
+/** Keep a copy of everything, or go back to one. */
+function Backup() {
+  const { sync, phone, showToast } = useShell();
+  const [step, setStep] = useState<"" | "sure" | "busy">("");
+  const [problem, setProblem] = useState("");
+
+  const save = async () => {
+    setProblem("");
+    try {
+      if (await phone?.saveBackup(`kookhulp-back-up-${today()}.db`)) {
+        showToast({ text: "Back-up gemaakt." });
+      }
+    } catch {
+      setProblem("De back-up is niet gelukt. Kies een andere plek en probeer het opnieuw.");
+    }
+  };
+
+  const restore = async () => {
+    setProblem("");
+    setStep("busy");
+    try {
+      if (await phone?.restoreBackup()) {
+        await sync.storage.clear();
+        location.reload();
+        return;
+      }
+    } catch (err) {
+      const { code } = err as { code: string };
+      setProblem(
+        code === "newer_backup"
+          ? "Deze back-up komt uit een nieuwere versie van Kookhulp. Werk de app eerst bij."
+          : code === "invalid_backup"
+            ? "Dit is geen back-up van Kookhulp, of hij is beschadigd. Er is niets veranderd."
+            : "Terugzetten is niet gelukt. Er is niets veranderd.",
+      );
+    }
+    setStep("");
+  };
+
+  return (
+    <>
+      <h2 className="spaced">Back-up</h2>
+      <p className="hint">
+        In een back-up staat alles: recepten, planning, voorraad en boodschappen. Bewaar hem niet
+        alleen op deze telefoon, maar bijvoorbeeld ook in Google Drive.
+      </p>
+      {problem && (
+        <p className="notice warning" role="alert">
+          {problem}
+        </p>
+      )}
+      {step === "sure" ? (
+        <div className="notice warning">
+          <p>Alles wat nu in de app staat, wordt vervangen door de back-up.</p>
+          <div className="chips">
+            <button type="button" className="primary" onClick={() => void restore()}>
+              Back-up kiezen
+            </button>
+            <button type="button" className="text" onClick={() => setStep("")}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="chips">
+          <button type="button" className="secondary" onClick={() => void save()}>
+            Back-up maken
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={step === "busy"}
+            onClick={() => setStep("sure")}
+          >
+            {step === "busy" ? "Terugzetten…" : "Back-up terugzetten"}
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 

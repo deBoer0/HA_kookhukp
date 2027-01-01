@@ -404,7 +404,7 @@ class Cookbook:
             self._check_variant(recipe_id, recipe)
             self._write_new_products(missing)
             products, parts = self._restore_ingredients(recipe)
-            self._write_recipe(recipe_id, recipe, user_id)
+            self.write_recipe(recipe_id, recipe, user_id)
             return {
                 "products": self.products([*missing, *products]),
                 "recipes": [self._recipe(key) for key in [*parts, recipe_id]],
@@ -499,11 +499,11 @@ class Cookbook:
 
         The other phone may have added the same product in the meantime.
         """
-        ids_by_name = self._ids_by_name()
+        ids_by_name = self.ids_by_name()
         missing: dict[str, dict[str, Any]] = {}
         ids: dict[str, str] = {}
         for product in products:
-            name = _key(product["name"])
+            name = name_key(product["name"])
             if name not in ids_by_name:
                 ids_by_name[name] = product["id"]
                 missing[product["id"]] = product
@@ -522,7 +522,7 @@ class Cookbook:
             self._write_product(
                 product_id,
                 {
-                    "always_there": _key(product["name"]) in _TAP_WATER,
+                    "always_there": name_key(product["name"]) in _TAP_WATER,
                     **self._db.shops.last_of(product["name"]),
                     **product,
                     "teaspoon": _teaspoon(product),
@@ -531,11 +531,38 @@ class Cookbook:
                 },
             )
 
+    def write_shared_product(self, product_id: str, product: dict[str, Any]) -> None:
+        """Add a product of someone else, without what is about their house."""
+        for key in ("reorder", "minimum", "shop_id"):
+            product.pop(key, None)
+        self._write_product(
+            product_id,
+            {
+                **self._db.shops.last_of(product["name"]),
+                **product,
+                "teaspoon": _teaspoon(product),
+                "aliases": _unique_names(product),
+            },
+        )
+
+    def link_recipe(
+        self, recipe_id: str, sauces: list[str], variant_of: str | None
+    ) -> None:
+        """Set to which other recipes a recipe belongs."""
+        self._db.conn.execute(
+            "UPDATE recipe SET sauces = ?, variant_of = ? WHERE id = ?",
+            (json.dumps(sauces), variant_of, recipe_id),
+        )
+
+    def recipes(self, ids: Iterable[str]) -> list[dict[str, Any]]:
+        """Return these recipes, also if they have been removed."""
+        return [existing(self._recipe(key)) for key in ids]
+
     def _check_names(self, product_id: str, product: dict[str, Any]) -> None:
         """Refuse a name that already leads to another product."""
-        ids_by_name = self._ids_by_name(besides=product_id)
+        ids_by_name = self.ids_by_name(besides=product_id)
         for name in [product["name"], *product["aliases"]]:
-            if _key(name) in ids_by_name:
+            if name_key(name) in ids_by_name:
                 raise RefusedError("name_taken", f"Another product is called {name}")
 
     def _restore_products(self, product_ids: Any) -> list[str]:
@@ -547,14 +574,15 @@ class Cookbook:
                 restored.append(product_id)
         return restored
 
-    def _ids_by_name(self, besides: str | None = None) -> dict[str, str]:
+    def ids_by_name(self, besides: str | None = None) -> dict[str, str]:
+        """Return the products by their names, in the form of name_key."""
         rows = self._db.conn.execute(
             "SELECT product_id, alias.name FROM product_alias AS alias "
             "JOIN product ON product.id = product_id WHERE removed_at IS NULL "
             "UNION ALL SELECT id, name FROM product WHERE removed_at IS NULL"
         )
         return {
-            _key(row["name"]): row["product_id"]
+            name_key(row["name"]): row["product_id"]
             for row in rows
             if row["product_id"] != besides
         }
@@ -607,9 +635,10 @@ class Cookbook:
             [(product_id, *other) for other in enumerate(product["substitutes"])],
         )
 
-    def _write_recipe(
+    def write_recipe(
         self, recipe_id: str, recipe: dict[str, Any], user_id: str | None
     ) -> None:
+        """Write a recipe, inside a transaction."""
         conn = self._db.conn
         now = time.time()
         conn.execute(
@@ -770,13 +799,13 @@ def _part_ids(recipe: dict[str, Any]) -> list[str]:
     ]
 
 
-def _key(name: str) -> str:
+def name_key(name: str) -> str:
     """Return what makes two product names the same."""
     return name.strip().casefold()
 
 
 def _unique_names(product: dict[str, Any]) -> list[str]:
     """Return the aliases without doubles and without the name itself."""
-    unique = {_key(alias): alias for alias in reversed(product["aliases"])}
-    unique.pop(_key(product["name"]), None)
+    unique = {name_key(alias): alias for alias in reversed(product["aliases"])}
+    unique.pop(name_key(product["name"]), None)
     return list(reversed(unique.values()))

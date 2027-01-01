@@ -6,6 +6,7 @@ planning
 reminders
 sauces
 settings
+sharing
 shops
 spoons
 stock

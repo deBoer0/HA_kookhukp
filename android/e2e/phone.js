@@ -15,7 +15,11 @@ const adb = (...args) =>
   execFileSync("adb", args, { encoding: "buffer", maxBuffer: 1e8 });
 const shell = (command) => adb("shell", command).toString();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const shot = (name) => writeFileSync(join(SHOTS, `${name}.png`), adb("exec-out", "screencap", "-p"));
+function shot(name) {
+  // For a message about the home screen that is in the way.
+  tap("");
+  writeFileSync(join(SHOTS, `${name}.png`), adb("exec-out", "screencap", "-p"));
+}
 
 /** Show what there is to know when something goes wrong. */
 function report() {
@@ -52,6 +56,7 @@ const notifications = () =>
     .map((record) => /android\.title=\S+ \((.*)\)/.exec(record)?.[1] ?? "")
     .join("\n");
 
+/** Tap what has this text, or this description for a button with only a picture. */
 function tap(text) {
   shell("uiautomator dump /sdcard/ui.xml");
   const xml = shell("cat /sdcard/ui.xml");
@@ -60,9 +65,13 @@ function tap(text) {
     tap("Wait");
     return false;
   }
-  const node = [...xml.matchAll(/<node [^>]*>/g)]
+  const node = text && [...xml.matchAll(/<node [^>]*>/g)]
     .map(([tag]) => tag)
-    .find((tag) => tag.toLowerCase().includes(`text="${text.toLowerCase()}"`));
+    .find((tag) =>
+      ["text", "content-desc"].some((name) =>
+        tag.toLowerCase().includes(` ${name}="${text.toLowerCase()}"`),
+      ),
+    );
   const bounds = node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
   if (!bounds) {
     return false;
@@ -71,6 +80,19 @@ function tap(text) {
   shell(`input tap ${(x1 + x2) / 2} ${(y1 + y2) / 2}`);
   return true;
 }
+
+/** Choose a file in the screen of Android for that. */
+const pick = (name) =>
+  until(`the choice of ${name}`, () => {
+    if (tap(name)) {
+      return true;
+    }
+    // It opens with what was used last, which can be nothing.
+    if (!tap("Downloads") && tap("Show roots")) {
+      tap("Downloads");
+    }
+    return false;
+  });
 
 /** The time on the phone, some minutes from now. */
 function clock(minutes) {
@@ -187,6 +209,64 @@ async function closeApp(device) {
   ({ device, page } = await open());
   assert.deepEqual(await stock(page), ["1000 freezer", "500 fridge"]);
   console.log("ok: 500 g went to the refrigerator");
+
+  // Send a recipe to someone.
+  await page.getByRole("button", { name: "Recepten" }).click();
+  await page.getByText("Kip tandoori").click();
+  await page.getByRole("button", { name: "Delen" }).click();
+  await until("the choice of an app to share with", () =>
+    /topResumedActivity=.*chooser/i.test(shell("dumpsys activity activities")),
+  );
+  await sleep(1500);
+  shot("6-share");
+  const shared = shell(`run-as ${PKG} cat "cache/shared/Kookhulp - Kip tandoori.txt"`);
+  assert.deepEqual(JSON.parse(shared).recipes.map(({ name }) => name), ["Kip tandoori"]);
+  shell("input keyevent BACK");
+  await page.goBack();
+
+  // Keep a copy of everything.
+  await page.getByRole("button", { name: "Instellingen" }).click();
+  await page.getByRole("button", { name: "Back-up maken" }).click();
+  await until("the place for the backup", () => tap("Save"));
+  await page.getByText("Back-up gemaakt.").waitFor();
+  await page.getByRole("button", { name: "Back-up terugzetten" }).scrollIntoViewIfNeeded();
+  await sleep(1000);
+  shot("7-backup");
+  const backup = shell("ls /sdcard/Download").match(/kookhulp-back-up-\S+/)[0];
+  await page.goBack();
+
+  // Lose the recipe, and get it from the file that was shared.
+  const gone = { type: "kookhulp/recipe/set_removed", key: "r", removed: true };
+  assert.equal((await ask(page, gone)).error, undefined);
+  const file = join(SHOTS, "recepten.txt");
+  writeFileSync(file, shared);
+  adb("push", file, "/sdcard/Download/recepten.txt");
+  await page.reload();
+  await page.getByRole("button", { name: "Recepten" }).click();
+  await page.getByText("nog geen recepten").waitFor();
+  await page.getByRole("button", { name: "Recepten importeren" }).click();
+  await pick("recepten.txt");
+  await page.getByText("Kip tandoori toegevoegd.").waitFor();
+  await sleep(1000);
+  shot("8-import");
+  const recipes = async () =>
+    (await ask(page, { type: "kookhulp/shopping/subscribe" })).result.recipes.map(({ id }) => id);
+  assert.notDeepEqual(await recipes(), ["r"]);
+
+  // Go back to the copy, which has the recipe as it was.
+  await page.getByRole("button", { name: "Instellingen" }).click();
+  await page.getByRole("button", { name: "Back-up terugzetten" }).click();
+  await page.getByRole("button", { name: "Back-up kiezen" }).click();
+  await pick(backup);
+  await until("everything from the backup", async () => {
+    try {
+      return (await recipes()).join() === "r";
+    } catch {
+      // The page is loading again.
+      return false;
+    }
+  });
+  assert.deepEqual(await stock(page), ["1000 freezer", "500 fridge"]);
 
   // Another meal, and then the phone restarts before the reminder.
   const second = { ...meal, date: tomorrow, slot: "lunch" };

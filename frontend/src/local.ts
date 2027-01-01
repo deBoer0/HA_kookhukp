@@ -7,6 +7,10 @@ export interface Android {
   ask(id: number, message: string): void;
   notificationsAllowed(): boolean;
   openNotificationSettings(): void;
+  shareFile(name: string, text: string): void;
+  /** These answer like ask: with whether the user chose a file. */
+  saveBackup(id: number, name: string): void;
+  restoreBackup(id: number): void;
 }
 
 interface Answer {
@@ -48,10 +52,15 @@ export class LocalConnection {
   }
 
   sendMessagePromise(message: object): Promise<unknown> {
+    return this.ask((id) => this.android.ask(id, JSON.stringify(message)));
+  }
+
+  /** Call Android, which gets a number to answer to. */
+  ask(call: (id: number) => void): Promise<unknown> {
     const id = ++this.lastId;
     return new Promise((resolve, reject) => {
       this.waiting.set(id, { resolve, reject });
-      this.android.ask(id, JSON.stringify(message));
+      call(id);
     });
   }
 
@@ -72,10 +81,12 @@ export class LocalConnection {
   addEventListener(): void {}
 }
 
-export const connectLocal = async (android: Android): Promise<Connection> =>
-  new LocalConnection(android) as unknown as Connection;
+export const connectionOf = (local: LocalConnection): Connection => local as unknown as Connection;
 
-export const phoneOf = (android: Android): Phone => ({
+export const phoneOf = (android: Android, local: LocalConnection): Phone => ({
   notificationsAllowed: () => android.notificationsAllowed(),
   openNotificationSettings: () => android.openNotificationSettings(),
+  shareFile: (name, text) => android.shareFile(name, text),
+  saveBackup: (name) => local.ask((id) => android.saveBackup(id, name)) as Promise<boolean>,
+  restoreBackup: () => local.ask((id) => android.restoreBackup(id)) as Promise<boolean>,
 });
