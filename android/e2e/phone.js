@@ -126,6 +126,8 @@ async function closeApp(device) {
 
 (async () => {
   mkdirSync(SHOTS, { recursive: true });
+  // The home screen of a slow emulator can hang, and a message about that is in the way.
+  shell("settings put global hide_error_dialogs 1");
   adb("install", "-r", APK);
   shell("cmd package compile -m speed -f " + PKG);
   // The user gets this question the first time.
