@@ -26,7 +26,7 @@ function report() {
   console.log(shell("dumpsys activity activities | grep -i resumed || true"));
   console.log(shell(`dumpsys alarm | grep -A4 ${PKG} | head -40 || true`));
   console.log(shell("logcat -d -b crash | tail -80"));
-  console.log(shell(`logcat -d | grep -iE "kookhulp|python" | tail -80 || true`));
+  console.log(shell(`logcat -d | grep -iE "kookhulp|python" | grep -vE "AppsFilter|nativeloader|audit|ApkAssets" | tail -80 || true`));
 }
 
 async function until(what, check, seconds = 60) {
@@ -55,6 +55,11 @@ const notifications = () =>
 function tap(text) {
   shell("uiautomator dump /sdcard/ui.xml");
   const xml = shell("cat /sdcard/ui.xml");
+  // The home screen of a slow emulator can hang, and the message about that is in the way.
+  if (text !== "Wait" && xml.includes("Pixel Launcher isn't responding")) {
+    tap("Wait");
+    return false;
+  }
   const node = [...xml.matchAll(/<node [^>]*>/g)]
     .map(([tag]) => tag)
     .find((tag) => tag.toLowerCase().includes(`text="${text.toLowerCase()}"`));
@@ -126,8 +131,6 @@ async function closeApp(device) {
 
 (async () => {
   mkdirSync(SHOTS, { recursive: true });
-  // The home screen of a slow emulator can hang, and a message about that is in the way.
-  shell("settings put global hide_error_dialogs 1");
   adb("install", "-r", APK);
   shell("cmd package compile -m speed -f " + PKG);
   // The user gets this question the first time.
