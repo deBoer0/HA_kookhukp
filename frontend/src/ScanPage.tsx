@@ -30,6 +30,8 @@ interface PutIn {
   lot: string;
   /** False for what we do not count, and was there already. */
   added: boolean;
+  /** What was in the stock already, and can be this very pack. */
+  earlier: string[];
   /** For every scan: how it was on the shopping list before that. */
   listed: (Item | undefined)[];
 }
@@ -67,7 +69,7 @@ interface Checking {
 }
 
 export function Scan({ mode = "in" }: { mode?: ScanMode }) {
-  const { state, sync, navigate } = useShell();
+  const { state, sync, navigate, showToast } = useShell();
   const [scanned, setScanned] = useState<Scanned[]>([]);
   const [linking, setLinking] = useState<string | null>(null);
   const [place, setPlace] = useState(placeBefore);
@@ -100,12 +102,16 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
       }
       row = before ?? {
         ...{ mode: "in", key: newId(), code, product_id: product.id, size, variety },
-        ...{ lot: lot.id, added: false, listed: [] },
+        ...{ lot: lot.id, added: false, earlier: [], listed: [] },
       };
     } else {
+      const own = scanned.map((other) => (other.mode === "in" ? other.lot : null));
+      const earlier = now!.stock
+        .filter((other) => other.product_id === product.id && varietyRank(other, variety) < 2)
+        .flatMap(({ id }) => (own.includes(id) ? [] : [id]));
       row = {
         ...{ mode: "in", key: newId(), code, product_id: product.id, size, variety },
-        ...{ lot: newId(), added: true, listed: [] },
+        ...{ lot: newId(), added: true, earlier, listed: [] },
       };
       sync.change({
         type: "stock_add",
@@ -196,6 +202,15 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
     setScanned(scanned.flatMap((other) => (other === row ? left : [other])));
   };
 
+  /** It was not bought but lay there already, so it has to be in the stock only once. */
+  const wasThere = (row: PutIn, lot: Lot, product: Product) => {
+    undo(row, true);
+    if (row.variety && !lot.variety) {
+      sync.change({ type: "stock_edit", id: lot.id, variety: row.variety });
+    }
+    showToast({ text: `${product.name} staat nu één keer in de voorraad.` });
+  };
+
   const isCheck = mode === "check";
   const rows = scanned.filter((row) => row.mode === mode);
 
@@ -246,7 +261,11 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
                     },
                   };
                   return !product ? null : row.mode === "in" ? (
-                    <PutInRow key={row.key} row={row} product={product} {...common} />
+                    <PutInRow
+                      key={row.key}
+                      {...{ row, product, ...common }}
+                      onWasThere={(lot) => wasThere(row, lot, product)}
+                    />
                   ) : (
                     <ThrownOutRow key={row.key} row={row} product={product} {...common} />
                   );
@@ -292,7 +311,11 @@ function RowActions({ onUndo, onOther }: Pick<RowProps<never>, "onUndo" | "onOth
   );
 }
 
-function PutInRow({ row, product, onUndo, onOther }: RowProps<PutIn>) {
+interface PutInProps extends RowProps<PutIn> {
+  onWasThere: (lot: Lot) => void;
+}
+
+function PutInRow({ row, product, onUndo, onOther, onWasThere }: PutInProps) {
   const { state, sync } = useShell();
   const lot = state.cookbook!.stock.find(({ id }) => id === row.lot);
   if (!lot) {
@@ -300,6 +323,7 @@ function PutInRow({ row, product, onUndo, onOther }: RowProps<PutIn>) {
   }
   const { size, amount } = lot;
   const step = size ?? 1;
+  const earlier = state.cookbook!.stock.filter(({ id }) => row.earlier.includes(id));
   const listed = row.listed.find(Boolean);
   const item = listed && state.items.find(({ id }) => id === listed.id);
   return (
@@ -342,6 +366,23 @@ function PutInRow({ row, product, onUndo, onOther }: RowProps<PutIn>) {
         )}
       </div>
       <div className="extra">
+        {row.listed.length === 1 && earlier.length > 0 && (
+          <div className="notice">
+            <p>Er stond al {product.name} in de voorraad. Is dit een verpakking die er al was?</p>
+            <div className="chips">
+              {earlier.map((other) => (
+                <button
+                  key={other.id}
+                  type="button"
+                  className="chip"
+                  onClick={() => onWasThere(other)}
+                >
+                  Ja, {formatTotal([other], product)} in de {placeName(other.place).toLowerCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="chips" role="group" aria-label={`Plek van ${product.name}`}>
           <PlaceChips
             value={lot.place}
