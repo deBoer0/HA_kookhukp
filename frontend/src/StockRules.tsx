@@ -15,6 +15,7 @@ export const reorderChoices = (counted: boolean): [Reorder, string][] => [
   ["never", "Nee, alleen voor een recept"],
   ...(counted
     ? ([
+        ["one", "Als er nog één verpakking over is"],
         ["opened", "Als de laatste verpakking opengaat"],
         ["minimum", "Onder een minimum"],
       ] as [Reorder, string][])

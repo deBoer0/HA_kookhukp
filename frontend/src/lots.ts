@@ -323,6 +323,12 @@ export function isLow(product: Product, lots: Lot[]): boolean {
   if (product.reorder === "empty" || lots.some(({ amount }) => amount === null)) {
     return false;
   }
+  if (product.reorder === "one") {
+    // Without a size it is one pack, or it is counted by the piece.
+    const count = ({ size, amount }: Lot) =>
+      size !== null || product.unit === "stuks" ? packsOf(amount!, size ?? 1) : 1;
+    return lots.reduce((total, lot) => total + count(lot), 0) <= 1;
+  }
   return product.reorder === "opened"
     ? lots.every((lot) => packs(lot)?.closed === 0)
     : lots.reduce((total, { amount }) => total + amount!, 0) < (product.minimum ?? 0);

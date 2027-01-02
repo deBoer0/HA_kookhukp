@@ -42,7 +42,7 @@ export interface Product {
   /** Whether we keep track of how much there is, or only of whether there is any. */
   counted: boolean;
   /** When it goes to the shopping list by itself. */
-  reorder: "never" | "opened" | "minimum" | "empty";
+  reorder: "never" | "one" | "opened" | "minimum" | "empty";
   minimum: number | null;
   /** In the refrigerator. 0 is for what can be cooked frozen. */
   thaw_hours: number | null;

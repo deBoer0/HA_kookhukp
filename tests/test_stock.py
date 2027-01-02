@@ -146,6 +146,7 @@ def test_meal_is_cooked_once(database: Database) -> None:
     ("rule", "steps"),
     [
         ({"reorder": "never"}, [False, False, False]),
+        ({"reorder": "one"}, [False, True, True]),
         ({"reorder": "opened"}, [False, True, True]),
         ({"reorder": "minimum", "minimum": 400}, [False, True, True]),
         ({"reorder": "empty"}, [False, False, True]),
@@ -161,6 +162,35 @@ def test_goes_to_the_list_by_itself(
     for amount, listed in zip((-100, -260, -340), steps, strict=True):
         change(database, amount)
         assert names(database) == ([("pindakaas", "350 g")] if listed else [])
+
+
+def test_one_pack_left(database: Database) -> None:
+    """An open one and a closed one are two, wherever they are."""
+    sizes = [{"name": "", "amount": 350}]
+    save_product(database, "pindakaas", units=sizes, reorder="one")
+    # The first of two that were bought is not a reason to buy more.
+    add(database, "a", amount=350)
+    add(database, "b", amount=350, place="fridge")
+    do(database, "stock_change", id="b", amount=-200)
+    assert names(database) == []
+    do(database, "stock_change", id="b", amount=-150)
+    assert names(database) == [("pindakaas", "350 g")]
+    [item] = database.shopping_items()
+    do(database, "remove", ids=[item["id"]])
+    do(database, "stock_change", id="a", amount=-100)
+    assert names(database) == []
+    do(database, "stock_change", id="a", amount=-250)
+    assert names(database) == [("pindakaas", "350 g")]
+
+
+def test_one_piece_left(database: Database) -> None:
+    """What is counted by the piece has no packs."""
+    save_product(database, "pindakaas", unit="stuks", reorder="one")
+    add(database, size=None, amount=3)
+    change(database, -1)
+    assert names(database) == []
+    change(database, -1)
+    assert [name for name, _ in names(database)] == ["pindakaas"]
 
 
 def test_removed_from_the_list_stays_away(database: Database) -> None:

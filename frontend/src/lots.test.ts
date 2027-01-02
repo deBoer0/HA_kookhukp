@@ -262,4 +262,9 @@ test("knows when it is time to buy something", () => {
   expect(isLow(product({ reorder: "minimum", minimum: 300 }), [open])).toBe(true);
   expect(isLow(product({ reorder: "minimum", minimum: 200 }), [open])).toBe(false);
   expect(isLow(product({ reorder: "never" }), [])).toBe(false);
+  const one = product({ reorder: "one", unit: "g" });
+  expect(isLow(one, [open, lot({ amount: 350 })])).toBe(false);
+  expect(isLow(one, [lot({ amount: 350 })])).toBe(true);
+  expect(isLow(one, [lot({ size: null })])).toBe(true);
+  expect(isLow(product({ reorder: "one", unit: "stuks" }), [lot({ size: null, amount: 2 })])).toBe(false);
 });

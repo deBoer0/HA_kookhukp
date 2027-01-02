@@ -189,7 +189,7 @@ _PRODUCT_FIELDS = {
     # Whether we keep track of how much there is, or only of whether there is any.
     vol.Optional("counted"): bool,
     # When it goes to the shopping list by itself.
-    vol.Optional("reorder"): vol.In(["never", "opened", "minimum", "empty"]),
+    vol.Optional("reorder"): vol.In(["never", "one", "opened", "minimum", "empty"]),
     vol.Optional("minimum"): vol.Any(None, AMOUNT),
     # In the refrigerator. 0 is for what can be cooked frozen.
     vol.Optional("thaw_hours"): vol.Any(
