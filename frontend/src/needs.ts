@@ -95,6 +95,12 @@ export interface Doubt {
 /** Up to how many times what is needed we ask to look. */
 const DOUBT_CLOVES = 2;
 const DOUBT_OPEN_PACK = 1.5;
+/**
+ * Someone says of an open pack that it is about half full, and that can be a quarter of
+ * the pack beside the truth. Up to twice what is needed we ask if that would matter.
+ */
+const DOUBT_LEVEL = 2;
+const LEVEL = 1 / 4;
 
 /**
  * Products of which there is just enough, while nobody knows exactly how much
@@ -131,8 +137,11 @@ export function findDoubts(allocated: ReadonlyMap<string, Line[]>, stock: Lot[])
       return [];
     }
     const total = lots.reduce((sum, lot) => sum + lot.amount!, 0);
+    const beside = lots.reduce((sum, lot) => sum + (lot.opened ? (lot.size ?? 0) * LEVEL : 0), 0);
     // With more than this, a wrong estimate does not matter.
-    const limit = used * (isInCloves(product) ? DOUBT_CLOVES : DOUBT_OPEN_PACK);
+    const limit = isInCloves(product)
+      ? used * DOUBT_CLOVES
+      : Math.max(used * DOUBT_OPEN_PACK, Math.min(used * DOUBT_LEVEL, used + beside));
     return total <= limit + 1e-6
       ? [{ product, taken: used, total, lots, meals: meals.get(product.id) ?? [] }]
       : [];

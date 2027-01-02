@@ -195,6 +195,22 @@ test("does not ask to look while there is plenty", () => {
   expect(doubts(20)).toMatchObject([{ taken: 15, total: 20, meals: ["a4", "b"] }]);
 });
 
+test("asks to look when a quarter of a pack makes the difference", () => {
+  const recipes = [recipe("a", [line("pindakaas", 200)])];
+  const doubts = (...amounts: number[]) => {
+    const stock = amounts.map(
+      (amount, index) =>
+        ({ id: `${index}`, product_id: "pindakaas", size: 600, amount, opened: true }) as Lot,
+    );
+    const products = [product("pindakaas", "g", [600])];
+    return findDoubts(allocateInOrder([meal("a")], recipes, products, stock), stock).length;
+  };
+  expect(doubts(300)).toBe(1);
+  expect(doubts(350)).toBe(1);
+  expect(doubts(360)).toBe(0);
+  expect(doubts(300, 300)).toBe(0);
+});
+
 test("an amount in spoons", () => {
   const curry = { ...product("kerrie", "g"), teaspoon: 2.5 };
   expect(inSpoons(15, curry)).toBe("2 el");
