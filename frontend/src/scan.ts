@@ -1,8 +1,13 @@
 /** What a barcode means for the stock and the shopping list. */
 
 import { formatSize, parseSize, purchase, type Purchase } from "./amounts";
+import { today } from "./dates";
+import { readFacts } from "./facts";
 import { packs, useBy } from "./lots";
-import { type Barcode, type Item, type Lot, type Op, type Product, sameName, type StockChange } from "./model";
+import { type Barcode, type Item, type Lot, type Op, type PackFacts, type Product, sameName, type StockChange } from "./model";
+import type { Phone } from "./shell";
+import type { Sync } from "./sync";
+import { decodePage } from "./webpage";
 
 /** Show changes that the server has not confirmed yet. */
 export function applyBarcodeOps(
@@ -13,8 +18,13 @@ export function applyBarcodeOps(
   for (const op of ops) {
     if (op.type === "barcode") {
       const { id, product_id, size, variety } = op;
-      const rev = result.get(id)?.rev ?? 0;
-      result.set(id, { id, product_id, size, variety, removed: product_id === null, rev });
+      const { rev = 0, facts = null } = result.get(id) ?? {};
+      result.set(id, { id, product_id, size, variety, facts, removed: product_id === null, rev });
+    } else if (op.type === "barcode_facts") {
+      const known = result.get(op.id);
+      if (known) {
+        result.set(op.id, { ...known, facts: op.facts });
+      }
     }
   }
   return result;
@@ -66,10 +76,11 @@ export interface Food {
   content: string;
   /** What kind of food it is, such as Pasta. */
   kinds: string[];
+  facts: PackFacts | null;
 }
 
 export const foodUrl = (code: string) =>
-  `https://world.openfoodfacts.org/api/v2/product/${code}?lc=nl&fields=product_name,product_name_nl,quantity,brands,categories_tags_nl`;
+  `https://world.openfoodfacts.org/api/v2/product/${code}?lc=nl&fields=product_name,product_name_nl,quantity,brands,categories_tags_nl,nutriments,nutrition_data_per,allergens_tags,traces_tags`;
 
 /** Read the answer of Open Food Facts, which anyone can have filled in. */
 export function readFood(text: string): Food | null {
@@ -93,7 +104,26 @@ export function readFood(text: string): Food | null {
   const kinds = (Array.isArray(tags) ? tags : []).filter(
     (tag): tag is string => typeof tag === "string" && !/^\w\w:/.test(tag),
   );
-  return name ? { name, brand: field("brands").split(",")[0]!.trim(), content, kinds } : null;
+  const facts = readFacts(product as Record<string, unknown>, today());
+  const brand = field("brands").split(",")[0]!.trim();
+  return name ? { name, brand, content, kinds, facts } : null;
+}
+
+/** Ask Open Food Facts about a code. Only the digits go there. */
+export async function lookUp(
+  sync: Pick<Sync, "readPage">,
+  phone: Phone | undefined,
+  code: string,
+): Promise<Food | null> {
+  try {
+    const { body, content_type } = await sync.readPage(foodUrl(code), phone);
+    return readFood(decodePage(body, content_type));
+  } catch (err) {
+    if ((err as { code?: string }).code === "page_missing") {
+      return null;
+    }
+    throw err;
+  }
 }
 
 const wordsOf = (text: string) =>

@@ -22,7 +22,7 @@ from .validation import ID, IDS, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -86,6 +86,7 @@ _OPS = {
     "check": _op("check", {vol.Required("id"): ID, vol.Required("checked"): bool}),
     "shop": _op("shop", shops.CHOOSE),
     "barcode": _op("barcode", barcodes.CHOOSE),
+    "barcode_facts": _op("barcode_facts", barcodes.SET_FACTS),
     "remove": _op("remove", {vol.Required("ids"): IDS}),
     "restore": _op("restore", {vol.Required("ids"): IDS}),
     **{op_type: _op(op_type, fields) for op_type, fields in stock.OPS.items()},
@@ -187,6 +188,7 @@ class Database:
             shops.SCHEMA,
             shops.ORDER_SCHEMA,
             barcodes.SCHEMA,
+            barcodes.FACTS_SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(
@@ -312,6 +314,9 @@ class Database:
         if op["type"] == "barcode":
             if op["product_id"] is None or self._has_product(op["product_id"]):
                 self.barcodes.choose(op)
+            return
+        if op["type"] == "barcode_facts":
+            self.barcodes.set_facts(op)
             return
         if op["type"] == "add":
             shop = self.shops.last_of(None if op["product_id"] else op["name"])

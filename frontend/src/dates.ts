@@ -27,6 +27,10 @@ const format = (day: string, options: Intl.DateTimeFormatOptions) =>
 export const shortDay = (day: string) =>
   format(day, { weekday: "short", day: "numeric", month: "short" });
 
+/** With the year, for what can be long ago. */
+export const fullDay = (day: string) =>
+  format(day, { day: "numeric", month: "long", year: "numeric" });
+
 export function longDay(day: string): string {
   const text = format(day, { weekday: "long", day: "numeric", month: "long" });
   const distance = daysBetween(today(), day);

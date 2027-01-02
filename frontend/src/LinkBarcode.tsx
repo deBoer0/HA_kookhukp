@@ -1,12 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatStock } from "./amounts";
 import { Field, suggest, Suggestions } from "./fields";
 import { findProduct, type Product, sameName } from "./model";
 import { ensureProduct } from "./purchase";
 import { requestProblem } from "./Recipes";
-import { contentOf, type Food, foodUrl, isOwnOfShop, matchProducts, readContent, readFood, readVariety } from "./scan";
+import { contentOf, type Food, isOwnOfShop, lookUp, matchProducts, readContent, readVariety } from "./scan";
 import { useShell } from "./shell";
-import { decodePage } from "./webpage";
 
 interface Props {
   code: string;
@@ -27,12 +26,13 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  /** The field that someone is in. What we find must not get mixed with what they type. */
+  const typingIn = useRef("");
+
   useEffect(() => {
     let active = true;
     if (looking) {
-      sync
-        .readPage(foodUrl(code), phone)
-        .then(({ body, content_type }) => readFood(decodePage(body, content_type)))
+      lookUp(sync, phone, code)
         // It is only a help, so without an answer someone fills it in.
         .catch(() => null)
         .then((found) => {
@@ -43,9 +43,14 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           if (found) {
             setFood(found);
             const [match] = matchProducts(sync.getState().cookbook?.products ?? [], found);
-            setName((typed) => typed || (match?.name ?? found.name));
-            setContent((typed) => typed || found.content);
-            setVariety((typed) => typed || found.name);
+            const fill = (field: string, value: string, set: typeof setName) => {
+              if (typingIn.current !== field) {
+                set((typed) => typed || value);
+              }
+            };
+            fill("product", match?.name ?? found.name, setName);
+            fill("content", found.content, setContent);
+            fill("variety", found.name, setVariety);
           }
         });
     }
@@ -83,6 +88,9 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
       const kind = readVariety(variety, saved);
       if (!ownOfShop) {
         sync.change({ type: "barcode", id: code, product_id: saved.id, size: inPack, variety: kind });
+        if (food?.facts) {
+          sync.change({ type: "barcode_facts", id: code, facts: food.facts });
+        }
       }
       onDone(saved, inPack, kind);
     } catch (err) {
@@ -100,6 +108,12 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
   return (
     <section className="lot" aria-label="Nieuwe barcode">
       <form
+        onFocus={(event) => {
+          typingIn.current = event.target.getAttribute("name") ?? "";
+        }}
+        onBlur={() => {
+          typingIn.current = "";
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           void save();
@@ -112,7 +126,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           {looking
             ? "Opzoeken in Open Food Facts…"
             : food
-              ? `Open Food Facts: ${[food.brand, food.name, food.content].filter(Boolean).join(", ")}`
+              ? `Open Food Facts: ${[food.brand, food.name, food.content].filter(Boolean).join(", ")}${food.facts ? ". Voedingswaarde en allergenen gaan mee, als die er zijn" : ""}.`
               : ownOfShop
                 ? "De winkel heeft deze barcode zelf gemaakt, vaak met de prijs of het gewicht erin. De app onthoudt hem daarom niet."
                 : `Barcode ${code} is nieuw. Je vult dit één keer in.`}
@@ -126,6 +140,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           {(id) => (
             <input
               id={id}
+              name="product"
               placeholder="Bijvoorbeeld penne"
               value={name}
               maxLength={200}
@@ -150,6 +165,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
             {(id) => (
               <input
                 id={id}
+                name="variety"
                 placeholder="Bijvoorbeeld penne"
                 value={sameName(variety, name) ? "" : variety}
                 maxLength={200}
@@ -163,6 +179,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           {(id) => (
             <input
               id={id}
+              name="content"
               placeholder="Bijvoorbeeld 500 g"
               value={content}
               maxLength={50}

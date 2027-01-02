@@ -83,10 +83,16 @@ function tap(text) {
 }
 
 /** Choose a file in the screen of Android for that. */
-const pick = (name) =>
-  until(`the choice of ${name}`, () => {
-    if (tap(name)) {
+function pick(name) {
+  let tapped = false;
+  return until(`the choice of ${name}`, () => {
+    // While it is still loading, it ignores a tap.
+    if (tapped && !/topResumedActivity=.*PickActivity/.test(shell("dumpsys activity activities"))) {
       return true;
+    }
+    if (tap(name)) {
+      tapped = true;
+      return false;
     }
     // It opens with what was used last, which can be nothing.
     if (!tap("Downloads") && tap("Show roots")) {
@@ -94,6 +100,7 @@ const pick = (name) =>
     }
     return false;
   });
+}
 
 /** The time on the phone, some minutes from now. */
 function clock(minutes) {

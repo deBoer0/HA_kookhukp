@@ -54,7 +54,7 @@ test("reads what is in a pack", () => {
 test("reads Open Food Facts, whatever is in it", () => {
   const answer = { product_name: "Penne  Rigate", quantity: "500 g ℮", brands: "Barilla, Other" };
   expect(readFood(JSON.stringify({ product: answer }))).toEqual({
-    ...{ name: "Penne Rigate", brand: "Barilla", content: "500 g", kinds: [] },
+    ...{ name: "Penne Rigate", brand: "Barilla", content: "500 g", kinds: [], facts: null },
   });
   expect(readFood('{"product": {"product_name": 3}}')).toBeNull();
   expect(readFood('{"status": 0}')).toBeNull();
@@ -146,7 +146,7 @@ test("what was bought goes off the list", () => {
 });
 
 test("shows a barcode before the server has it", () => {
-  const known = byId([{ id: "96385074", product_id: "penne", size: 500, variety: "Penne", removed: false, rev: 4 }]);
+  const known = byId([{ id: "96385074", product_id: "penne", size: 500, variety: "Penne", facts: null, removed: false, rev: 4 }]);
   const op = { op_id: "1", type: "barcode" as const, id: "96385074" };
   const after = applyBarcodeOps(known, [{ ...op, product_id: "rijst", size: null, variety: null }]);
   expect(after.get("96385074")).toMatchObject({ product_id: "rijst", size: null, rev: 4 });

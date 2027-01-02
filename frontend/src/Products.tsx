@@ -17,9 +17,10 @@ import {
   type Product,
 } from "./model";
 import { LinkRow, requestProblem } from "./Recipes";
-import { contentOf } from "./scan";
+import { Pack } from "./Pack";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { NO_SHOP } from "./groups";
+import { reorderChoices } from "./StockRules";
 
 const BASE_UNITS: [BaseUnit, string][] = [
   ["g", "Gram"],
@@ -218,7 +219,7 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
   };
 }
 
-/** To take away one that was linked to the wrong product. This also works offline. */
+/** The packs we know of this product. */
 function ProductBarcodes({ product }: { product: Product }) {
   const { state, sync, showToast } = useShell();
   const barcodes = state.cookbook!.barcodes.filter((row) => row.product_id === product.id);
@@ -227,28 +228,24 @@ function ProductBarcodes({ product }: { product: Product }) {
   }
   return (
     <>
-      <h3>Barcodes</h3>
-      <div className="chips">
-        {barcodes.map(({ id, size, variety }) => (
-          <span key={id} className="chip chosen">
-            {[variety, contentOf(size, product), id].filter(Boolean).join(" · ")}
-            <button
-              type="button"
-              aria-label={`Barcode ${id} weghalen`}
-              onClick={() => {
-                sync.change({ type: "barcode", id, product_id: null, size: null, variety: null });
-                showToast({
-                  text: "Barcode weggehaald.",
-                  undo: () =>
-                    sync.change({ type: "barcode", id, product_id: product.id, size, variety }),
-                });
-              }}
-            >
-              <Icon path={icons.close} />
-            </button>
-          </span>
-        ))}
-      </div>
+      <h3>Verpakkingen</h3>
+      {barcodes.map((barcode) => {
+        const { id, size, variety } = barcode;
+        return (
+          <Pack
+            key={id}
+            {...{ barcode, product }}
+            onRemove={() => {
+              sync.change({ type: "barcode", id, product_id: null, size: null, variety: null });
+              showToast({
+                text: "Barcode weggehaald.",
+                undo: () =>
+                  sync.change({ type: "barcode", id, product_id: product.id, size, variety }),
+              });
+            }}
+          />
+        );
+      })}
     </>
   );
 }
@@ -545,12 +542,11 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
                   value={form.counted || form.reorder === "never" ? form.reorder : "empty"}
                   onChange={(event) => change({ reorder: event.target.value as Form["reorder"] })}
                 >
-                  <option value="never">Nee, alleen voor een recept</option>
-                  {form.counted && (
-                    <option value="opened">Als de laatste verpakking opengaat</option>
-                  )}
-                  {form.counted && <option value="minimum">Onder een minimum</option>}
-                  <option value="empty">Als het op is</option>
+                  {reorderChoices(form.counted).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               )}
             </Field>

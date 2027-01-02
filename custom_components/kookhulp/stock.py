@@ -175,8 +175,15 @@ class Stock:
         ids = self._apply(op, user_id)
         for key in product_ids:
             # Filling in an open pack for the first time counts as well.
-            first = op["type"] == "stock_add" and op["item_id"] is None
-            if (first or key not in low_before) and self._is_low(key):
+            first = (
+                op["type"] == "stock_add"
+                and op["item_id"] is None
+                # The first pack of several is not the last one.
+                and not self._keeps_one(key)
+            )
+            if (first or key not in low_before or self._is_last_gone(key)) and (
+                self._is_low(key)
+            ):
                 ids += self._put_on_list(key, user_id)
         return ids
 
@@ -367,6 +374,21 @@ class Stock:
             (lot_id, amount, reason, user_id, time.time()),
         )
 
+    def _keeps_one(self, product_id: str) -> bool:
+        row = self._db.conn.execute(
+            "SELECT reorder FROM product WHERE id = ?", (product_id,)
+        ).fetchone()
+        return row is not None and row["reorder"] == "one"
+
+    def _is_last_gone(self, product_id: str) -> bool:
+        """Return whether there is nothing left of what should never run out.
+
+        Someone who bought only one is not asked for more until then.
+        """
+        return self._keeps_one(product_id) and not any(
+            lot["product_id"] == product_id for lot in self.read()
+        )
+
     def _is_low(self, product_id: str) -> bool:
         """Return whether it is time to buy this, as the user has set it."""
         row = self._db.conn.execute(
@@ -385,6 +407,14 @@ class Stock:
             return all(
                 lot["size"] is not None and closed_packs(lot) == 0 for lot in lots
             )
+        if row["reorder"] == "one":
+            # Without a size it is one pack, or it is counted by the piece.
+            pieces = self._db.cookbook.products([product_id])[0]["unit"] == "stuks"
+            count = sum(
+                _packs(lot["amount"], lot["size"] or 1) if lot["size"] or pieces else 1
+                for lot in lots
+            )
+            return count <= 1
         return sum(lot["amount"] for lot in lots) < (row["minimum"] or 0)
 
     def _put_on_list(self, product_id: str, user_id: str | None) -> list[str]:
