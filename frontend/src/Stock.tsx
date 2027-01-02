@@ -19,6 +19,7 @@ import {
   useBy,
   varietiesOf,
 } from "./lots";
+import { Pack } from "./Pack";
 import { readVariety } from "./scan";
 import { OpenedDays, ThawTime } from "./thaw";
 
@@ -353,6 +354,7 @@ function ProductStock({ product, cookbook }: { product: Product; cookbook: Cookb
   const { sync, navigate } = useShell();
   const [adding, setAdding] = useState(false);
   const lots = cookbook.stock.filter((lot) => lot.product_id === product.id);
+  const barcodes = cookbook.barcodes.filter((row) => row.product_id === product.id);
   const minimum = product.reorder === "minimum" && product.minimum;
   return (
     <>
@@ -404,6 +406,10 @@ function ProductStock({ product, cookbook }: { product: Product; cookbook: Cookb
             Er is meer in huis
           </button>
         )}
+        {barcodes.length > 0 && <h3>Voedingswaarde en allergenen</h3>}
+        {barcodes.map((barcode) => (
+          <Pack key={barcode.id} {...{ barcode, product }} />
+        ))}
         <p className="hint spaced">
           {minimum
             ? `Komt op de boodschappenlijst onder ${formatStock(minimum, product)}.`

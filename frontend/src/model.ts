@@ -125,6 +125,27 @@ export interface Shop {
   rev: number;
 }
 
+export type Nutrient =
+  | "kcal"
+  | "fat"
+  | "saturated"
+  | "carbs"
+  | "sugars"
+  | "fiber"
+  | "protein"
+  | "salt";
+
+/** What is in a pack. Anyone can fill that in at Open Food Facts. */
+export interface PackFacts {
+  /** When it was looked up. */
+  day: string;
+  /** For 100 g or ml: the energy in kcal and the rest in grams. */
+  nutrition: ({ per: "g" | "ml" } & Record<Nutrient, number | null>) | null;
+  /** Tags such as en:gluten. Empty: nobody filled it in. */
+  allergens: string[];
+  traces: string[];
+}
+
 /** Which product is behind a barcode. */
 export interface Barcode {
   /** The code itself: 8 or 13 digits. */
@@ -135,6 +156,7 @@ export interface Barcode {
   size: number | null;
   /** For a product that stands for several, such as penne for pasta. */
   variety: string | null;
+  facts: PackFacts | null;
   removed: boolean;
   rev: number;
 }
@@ -311,6 +333,7 @@ export type Change =
   | { type: "check"; id: string; checked: boolean }
   | ShopChange
   | ({ type: "barcode" } & Pick<Barcode, "id" | "product_id" | "size" | "variety">)
+  | ({ type: "barcode_facts" } & Pick<Barcode, "id" | "facts">)
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] }
   | StockChange;

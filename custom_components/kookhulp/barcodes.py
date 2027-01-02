@@ -6,11 +6,12 @@ Like the rest of the database, everything here blocks and runs in the executor.
 from __future__ import annotations
 
 from collections.abc import Iterable
+import json
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from .validation import AMOUNT, ID, NAME, Changes
+from .validation import AMOUNT, DAY, ID, NAME, Changes
 
 if TYPE_CHECKING:
     from .database import Database
@@ -30,6 +31,10 @@ CREATE TABLE barcode (
 ALTER TABLE stock_lot ADD COLUMN variety TEXT;
 """
 
+# What Open Food Facts says about the pack, as JSON. This belongs to the code and not to
+# the product: one kind of pasta can have egg in it, and another not.
+FACTS_SCHEMA = "ALTER TABLE barcode ADD COLUMN facts TEXT;"
+
 # The app turns the 12 digits of an American code into 13.
 CODE = vol.All(str, vol.Match(r"^(?:[0-9]{8}|[0-9]{13})\Z"))
 
@@ -41,6 +46,39 @@ CHOOSE = {
     vol.Required("product_id"): vol.Any(None, ID),
     vol.Optional("size", default=None): vol.Any(None, AMOUNT),
     vol.Optional("variety", default=None): vol.Any(None, NAME),
+}
+
+# Per 100 g or ml, the energy in kcal and the rest in grams.
+_NUTRIENT = vol.Any(None, vol.All(vol.Any(int, float), vol.Range(min=0, max=1000)))
+_NUTRIENTS = ["kcal", "fat", "saturated", "carbs", "sugars", "fiber", "protein", "salt"]
+_TAGS = vol.All([NAME], vol.Length(max=50))
+
+SET_FACTS = {
+    vol.Required("id"): CODE,
+    vol.Required("facts"): vol.Any(
+        None,
+        vol.Schema(
+            {
+                # When it was looked up, because what is in a pack can change.
+                vol.Required("day"): DAY,
+                vol.Required("nutrition"): vol.Any(
+                    None,
+                    vol.Schema(
+                        {
+                            vol.Required("per"): vol.In(["g", "ml"]),
+                            **{
+                                vol.Optional(key, default=None): _NUTRIENT
+                                for key in _NUTRIENTS
+                            },
+                        }
+                    ),
+                ),
+                # Empty means that nobody filled it in, and not that there are none.
+                vol.Required("allergens"): _TAGS,
+                vol.Required("traces"): _TAGS,
+            }
+        ),
+    ),
 }
 
 
@@ -88,6 +126,18 @@ class Barcodes:
             ),
         )
 
+    def set_facts(self, op: dict[str, Any]) -> None:
+        """Remember what is in the pack with this code, if we know the code."""
+        facts = op["facts"]
+        self._db.conn.execute(
+            "UPDATE barcode SET facts = ?, rev = ? WHERE code = ?",
+            (
+                None if facts is None else json.dumps(facts),
+                self._db.next_rev(),
+                op["id"],
+            ),
+        )
+
 
 def _barcode(row: Any) -> dict[str, Any]:
     return {
@@ -95,6 +145,7 @@ def _barcode(row: Any) -> dict[str, Any]:
         "product_id": row["product_id"],
         "size": row["size"],
         "variety": row["variety"],
+        "facts": None if row["facts"] is None else json.loads(row["facts"]),
         "removed": row["product_id"] is None,
         "rev": row["rev"],
     }

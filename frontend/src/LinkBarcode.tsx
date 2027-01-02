@@ -4,9 +4,8 @@ import { Field, suggest, Suggestions } from "./fields";
 import { findProduct, type Product, sameName } from "./model";
 import { ensureProduct } from "./purchase";
 import { requestProblem } from "./Recipes";
-import { contentOf, type Food, foodUrl, isOwnOfShop, matchProducts, readContent, readFood, readVariety } from "./scan";
+import { contentOf, type Food, isOwnOfShop, lookUp, matchProducts, readContent, readVariety } from "./scan";
 import { useShell } from "./shell";
-import { decodePage } from "./webpage";
 
 interface Props {
   code: string;
@@ -30,9 +29,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
   useEffect(() => {
     let active = true;
     if (looking) {
-      sync
-        .readPage(foodUrl(code), phone)
-        .then(({ body, content_type }) => readFood(decodePage(body, content_type)))
+      lookUp(sync, phone, code)
         // It is only a help, so without an answer someone fills it in.
         .catch(() => null)
         .then((found) => {
@@ -83,6 +80,9 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
       const kind = readVariety(variety, saved);
       if (!ownOfShop) {
         sync.change({ type: "barcode", id: code, product_id: saved.id, size: inPack, variety: kind });
+        if (food?.facts) {
+          sync.change({ type: "barcode_facts", id: code, facts: food.facts });
+        }
       }
       onDone(saved, inPack, kind);
     } catch (err) {
@@ -112,7 +112,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           {looking
             ? "Opzoeken in Open Food Facts…"
             : food
-              ? `Open Food Facts: ${[food.brand, food.name, food.content].filter(Boolean).join(", ")}`
+              ? `Open Food Facts: ${[food.brand, food.name, food.content].filter(Boolean).join(", ")}${food.facts ? ". Voedingswaarde en allergenen gaan mee, als die er zijn" : ""}.`
               : ownOfShop
                 ? "De winkel heeft deze barcode zelf gemaakt, vaak met de prijs of het gewicht erin. De app onthoudt hem daarom niet."
                 : `Barcode ${code} is nieuw. Je vult dit één keer in.`}

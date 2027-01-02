@@ -6,6 +6,7 @@ import { LinkBarcode } from "./LinkBarcode";
 import { formatTotal, placeName, PLACES, toLot } from "./lots";
 import { type Item, type Lot, newId, type Place, type Product, type StockChange } from "./model";
 import { usualSize } from "./needs";
+import { Pack } from "./Pack";
 import { addToList, findItem, pick } from "./purchase";
 import { stillToBuy, takeEmpty, varietyRank } from "./scan";
 import { Header, Icon, icons, NoData, type ScanMode, useShell } from "./shell";
@@ -50,7 +51,7 @@ const seenKey = (place: Place, lot: Lot) =>
   `${place}:${lot.product_id ?? lot.id}:${(lot.variety ?? "").toLocaleLowerCase("nl")}`;
 
 /** What of this product is in this place: of this variety, or else what may be. */
-function lotsHere(stock: Lot[], place: Place, { product_id, variety }: Checking): Lot[] {
+function lotsHere(stock: Lot[], place: Place, { product_id, variety }: Omit<Checking, "code">): Lot[] {
   const all = stock.filter((lot) => lot.place === place && lot.product_id === product_id);
   const ranked = (rank: number) => all.filter((lot) => varietyRank(lot, variety) === rank);
   const same = ranked(0);
@@ -58,6 +59,7 @@ function lotsHere(stock: Lot[], place: Place, { product_id, variety }: Checking)
 }
 
 interface Checking {
+  code: string;
   product_id: string;
   size: number | null;
   variety: string | null;
@@ -148,7 +150,7 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
     } else if (mode === "empty") {
       throwOut(code, product, size, variety);
     } else {
-      const scan = { product_id: product.id, size, variety };
+      const scan = { code, product_id: product.id, size, variety };
       const found = lotsHere(sync.getState().cookbook!.stock, place, scan);
       setChecking(scan);
       changeSeen(new Set([...seen, ...found.map((lot) => seenKey(place, lot))]));
@@ -429,6 +431,8 @@ function Check({ place, seen, checking, onPlace, onSeen }: CheckProps) {
   const done = rows.filter(({ key }) => seen.has(key));
 
   const product = products.find(({ id }) => id === checking?.product_id);
+  // One that the shop made itself is not known.
+  const barcode = state.cookbook!.barcodes.find(({ id }) => id === checking?.code);
   const lots = checking ? lotsHere(stock, place, checking) : [];
   const elsewhere = product
     ? PLACES.filter(([value]) =>
@@ -488,6 +492,7 @@ function Check({ place, seen, checking, onPlace, onSeen }: CheckProps) {
           {lots.map((lot) => (
             <LotCard key={lot.id} lot={lot} product={product} />
           ))}
+          {barcode && <Pack key={barcode.id} {...{ barcode, product }} />}
         </section>
       )}
       {rows.length === 0 && (

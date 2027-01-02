@@ -1017,3 +1017,66 @@
 .app .take > .chips {
   margin: 0 16px 12px;
 }
+
+.app .pack summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.app .pack summary::-webkit-details-marker {
+  display: none;
+}
+
+.app .pack summary svg {
+  flex: none;
+  transform: rotate(90deg);
+}
+
+.app .pack[open] summary svg {
+  transform: rotate(-90deg);
+}
+
+.app .pack summary .product {
+  font-weight: 600;
+}
+
+.app .pack table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.app .pack caption {
+  color: var(--muted);
+  font-size: 15px;
+  text-align: left;
+}
+
+.app .pack :is(th, td) {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: left;
+}
+
+.app .pack td {
+  text-align: right;
+}
+
+.app .pack .sub th {
+  padding-left: 16px;
+  color: var(--muted);
+}
+
+.app .take-over {
+  align-items: flex-start;
+  padding: 10px 0;
+}
+
+.app .take-over > span > * {
+  display: block;
+}

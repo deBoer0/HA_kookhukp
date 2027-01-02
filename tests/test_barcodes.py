@@ -85,3 +85,47 @@ def test_variety(database: Database) -> None:
     assert database.apply_shopping_ops(numbered, "rene")[1] == []
     varieties = {row["id"]: row["variety"] for row in database.stock.read()}
     assert varieties == {"a": None, "b": "Rigate"}
+
+
+def test_facts(database: Database) -> None:
+    """What is in the pack stays with the code, whatever product it belongs to."""
+    facts = {
+        "day": "2027-01-02",
+        "nutrition": {"per": "g", "kcal": 359, "salt": 0.01},
+        "allergens": ["en:gluten"],
+        "traces": [],
+    }
+    op = {"type": "barcode_facts", "id": PASTA, "facts": facts}
+    # Nobody knows this code yet.
+    assert database.apply_shopping_ops([{"op_id": "0", **op}], "rene")[1] == []
+    assert database.barcodes.read() == {"barcodes": []}
+
+    [before], _ = choose(database, "1", "penne", size=500)
+    assert before["facts"] is None
+    changes, rejected = database.apply_shopping_ops([{"op_id": "2", **op}], "rene")
+    assert rejected == []
+    [row] = changes["barcodes"]
+    assert row["rev"] > before["rev"]
+    assert row["facts"]["nutrition"]["kcal"] == 359
+    assert row["facts"]["nutrition"]["fat"] is None
+    assert row["facts"]["allergens"] == ["en:gluten"]
+
+    [moved], _ = choose(database, "3", "rijst")
+    assert moved["facts"] == row["facts"]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"nutrition": {"per": "serving"}},
+        {"nutrition": {"per": "g", "fat": -1}},
+        {"allergens": ["x"] * 51},
+        {"day": "gisteren"},
+    ],
+)
+def test_refuse_wrong_facts(database: Database, wrong: dict[str, Any]) -> None:
+    """Anyone can write in Open Food Facts, so the size of this is limited."""
+    facts = {"day": "2027-01-02", "nutrition": None, "allergens": [], "traces": []}
+    op = {"op_id": "1", "type": "barcode_facts", "id": PASTA}
+    op["facts"] = {**facts, **wrong}
+    assert database.apply_shopping_ops([op], "rene")[1] == ["1"]
