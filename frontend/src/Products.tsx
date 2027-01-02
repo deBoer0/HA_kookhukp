@@ -20,6 +20,7 @@ import { LinkRow, requestProblem } from "./Recipes";
 import { Pack } from "./Pack";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { NO_SHOP } from "./groups";
+import { reorderChoices } from "./StockRules";
 
 const BASE_UNITS: [BaseUnit, string][] = [
   ["g", "Gram"],
@@ -541,12 +542,11 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
                   value={form.counted || form.reorder === "never" ? form.reorder : "empty"}
                   onChange={(event) => change({ reorder: event.target.value as Form["reorder"] })}
                 >
-                  <option value="never">Nee, alleen voor een recept</option>
-                  {form.counted && (
-                    <option value="opened">Als de laatste verpakking opengaat</option>
-                  )}
-                  {form.counted && <option value="minimum">Onder een minimum</option>}
-                  <option value="empty">Als het op is</option>
+                  {reorderChoices(form.counted).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               )}
             </Field>

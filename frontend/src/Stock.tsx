@@ -21,6 +21,7 @@ import {
 } from "./lots";
 import { Pack } from "./Pack";
 import { readVariety } from "./scan";
+import { StockRules } from "./StockRules";
 import { OpenedDays, ThawTime } from "./thaw";
 
 type UseBy = NonNullable<ReturnType<typeof useBy>>;
@@ -328,13 +329,6 @@ export function PlaceChips({ value, onChange }: PlaceChipsProps) {
   ));
 }
 
-const REORDER_TEXT = {
-  never: "Komt alleen op de boodschappenlijst als een recept het nodig heeft.",
-  opened: "Komt op de boodschappenlijst zodra de laatste verpakking opengaat.",
-  minimum: "Komt op de boodschappenlijst onder het minimum.",
-  empty: "Komt op de boodschappenlijst als het op is.",
-};
-
 export function StockProduct({ id }: { id: string }) {
   const { state } = useShell();
   const product = state.cookbook?.products.find((row) => row.id === id);
@@ -355,7 +349,6 @@ function ProductStock({ product, cookbook }: { product: Product; cookbook: Cookb
   const [adding, setAdding] = useState(false);
   const lots = cookbook.stock.filter((lot) => lot.product_id === product.id);
   const barcodes = cookbook.barcodes.filter((row) => row.product_id === product.id);
-  const minimum = product.reorder === "minimum" && product.minimum;
   return (
     <>
       <Header title={product.name} withBack>
@@ -410,18 +403,8 @@ function ProductStock({ product, cookbook }: { product: Product; cookbook: Cookb
         {barcodes.map((barcode) => (
           <Pack key={barcode.id} {...{ barcode, product }} />
         ))}
-        <p className="hint spaced">
-          {minimum
-            ? `Komt op de boodschappenlijst onder ${formatStock(minimum, product)}.`
-            : REORDER_TEXT[product.reorder]}
-        </p>
-        <button
-          type="button"
-          className="text"
-          onClick={() => navigate({ page: "edit-product", id: product.id })}
-        >
-          Dit wijzigen
-        </button>
+        <h3>Instellingen</h3>
+        <StockRules product={product} />
       </main>
     </>
   );

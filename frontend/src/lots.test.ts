@@ -8,6 +8,7 @@ import {
   describePacks,
   formatTotal,
   isLastOpened,
+  isLow,
   readQuantity,
   toFoundLot,
   toLot,
@@ -247,4 +248,18 @@ test("until when to use something", () => {
   expect(useBy({ ...open, place: "freezer" }, product)).toEqual(date);
   expect(useBy({ ...open, best_before: "2026-12-22" }, product)?.day).toBe("2026-12-22");
   expect(useBy({ ...open, opened_on: null, best_before: null }, product)).toBeNull();
+});
+
+test("knows when it is time to buy something", () => {
+  const product = (values: Partial<Product>) => values as Product;
+  const open = lot({ amount: 200, opened: true });
+  const opened = product({ reorder: "opened" });
+  expect(isLow(opened, [open])).toBe(true);
+  expect(isLow(opened, [open, lot()])).toBe(false);
+  expect(isLow(opened, [lot({ size: null })])).toBe(false);
+  expect(isLow(opened, [])).toBe(true);
+  expect(isLow(product({ reorder: "empty" }), [open])).toBe(false);
+  expect(isLow(product({ reorder: "minimum", minimum: 300 }), [open])).toBe(true);
+  expect(isLow(product({ reorder: "minimum", minimum: 200 }), [open])).toBe(false);
+  expect(isLow(product({ reorder: "never" }), [])).toBe(false);
 });

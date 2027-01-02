@@ -11,6 +11,7 @@ import { addToList, findItem, pick } from "./purchase";
 import { stillToBuy, takeEmpty, varietyRank } from "./scan";
 import { Header, Icon, icons, NoData, type ScanMode, useShell } from "./shell";
 import { LotCard, PlaceChips } from "./Stock";
+import { StockRules } from "./StockRules";
 
 const MODES: [ScanMode, string, string][] = [
   ["in", "Inboeken", "Scan wat je hebt gekocht. Scan je hetzelfde nog eens, dan telt het erbij."],
@@ -492,6 +493,7 @@ function Check({ place, seen, checking, onPlace, onSeen }: CheckProps) {
           {lots.map((lot) => (
             <LotCard key={lot.id} lot={lot} product={product} />
           ))}
+          <StockRules key={product.id} product={product} />
           {barcode && <Pack key={barcode.id} {...{ barcode, product }} />}
         </section>
       )}

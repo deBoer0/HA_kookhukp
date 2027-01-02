@@ -780,7 +780,7 @@
   margin: 12px 0;
 }
 
-.app .lot input {
+.app .lot :is(input, select) {
   background: var(--ground);
 }
 

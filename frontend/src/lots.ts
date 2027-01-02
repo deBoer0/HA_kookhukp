@@ -311,3 +311,19 @@ export function changesToTotal(lots: Lot[], wanted: number): StockChange[] {
 /** Whether there is only an open pack left. */
 export const isLastOpened = (lots: Lot[]) =>
   lots.length > 0 && lots.every((lot) => packs(lot)?.closed === 0 && lot.opened);
+
+/** Whether it is time to buy this, as someone has set it. The server decides the same way. */
+export function isLow(product: Product, lots: Lot[]): boolean {
+  if (product.reorder === "never" || product.always_there) {
+    return false;
+  }
+  if (lots.length === 0) {
+    return true;
+  }
+  if (product.reorder === "empty" || lots.some(({ amount }) => amount === null)) {
+    return false;
+  }
+  return product.reorder === "opened"
+    ? lots.every((lot) => packs(lot)?.closed === 0)
+    : lots.reduce((total, { amount }) => total + amount!, 0) < (product.minimum ?? 0);
+}
