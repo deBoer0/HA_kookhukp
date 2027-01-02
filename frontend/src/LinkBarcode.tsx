@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatStock } from "./amounts";
 import { Field, suggest, Suggestions } from "./fields";
 import { findProduct, type Product, sameName } from "./model";
@@ -26,6 +26,9 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  /** The field that someone is in. What we find must not get mixed with what they type. */
+  const typingIn = useRef("");
+
   useEffect(() => {
     let active = true;
     if (looking) {
@@ -40,9 +43,14 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           if (found) {
             setFood(found);
             const [match] = matchProducts(sync.getState().cookbook?.products ?? [], found);
-            setName((typed) => typed || (match?.name ?? found.name));
-            setContent((typed) => typed || found.content);
-            setVariety((typed) => typed || found.name);
+            const fill = (field: string, value: string, set: typeof setName) => {
+              if (typingIn.current !== field) {
+                set((typed) => typed || value);
+              }
+            };
+            fill("product", match?.name ?? found.name, setName);
+            fill("content", found.content, setContent);
+            fill("variety", found.name, setVariety);
           }
         });
     }
@@ -100,6 +108,12 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
   return (
     <section className="lot" aria-label="Nieuwe barcode">
       <form
+        onFocus={(event) => {
+          typingIn.current = event.target.getAttribute("name") ?? "";
+        }}
+        onBlur={() => {
+          typingIn.current = "";
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           void save();
@@ -126,6 +140,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           {(id) => (
             <input
               id={id}
+              name="product"
               placeholder="Bijvoorbeeld penne"
               value={name}
               maxLength={200}
@@ -150,6 +165,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
             {(id) => (
               <input
                 id={id}
+                name="variety"
                 placeholder="Bijvoorbeeld penne"
                 value={sameName(variety, name) ? "" : variety}
                 maxLength={200}
@@ -163,6 +179,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           {(id) => (
             <input
               id={id}
+              name="content"
               placeholder="Bijvoorbeeld 500 g"
               value={content}
               maxLength={50}
