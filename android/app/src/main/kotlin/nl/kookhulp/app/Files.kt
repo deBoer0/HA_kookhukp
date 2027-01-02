@@ -1,10 +1,13 @@
 package nl.kookhulp.app
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -18,8 +21,12 @@ import java.util.concurrent.Executors
 
 private const val CANCELLED = "{\"result\": false}"
 private const val FAILED = "{\"error\": \"failed\"}"
+private val CAMERA = arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
 
-/** Files that the user sends to someone, keeps or opens. Make this with the activity. */
+/**
+ * Files that the user sends to someone, keeps or opens, and the camera for barcodes. Make
+ * this with the activity.
+ */
 class Files(
     private val activity: ComponentActivity,
     private val onAnswer: (id: Int, answer: String) -> Unit,
@@ -46,8 +53,38 @@ class Files(
         chosen = null
     }
 
-    /** For the page itself, when it asks for a file. */
+    /** What the page wants to do with the camera, while the user decides. */
+    private var filming: PermissionRequest? = null
+
+    private val askCamera: ActivityResultLauncher<String> = activity.registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { allowed ->
+        filming?.let { if (allowed) it.grant(CAMERA) else it.deny() }
+        filming = null
+    }
+
+    /** For the page itself, when it asks for a file or the camera. */
     val chooser = object : WebChromeClient() {
+        /** Only our own page opens in this app, and it needs nothing but the picture. */
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val known = activity.checkSelfPermission(Manifest.permission.CAMERA)
+            if (!request.resources.contentEquals(CAMERA)) {
+                request.deny()
+            } else if (known == PackageManager.PERMISSION_GRANTED) {
+                request.grant(CAMERA)
+            } else {
+                filming?.deny()
+                filming = request
+                askCamera.launch(Manifest.permission.CAMERA)
+            }
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (filming === request) {
+                filming = null
+            }
+        }
+
         override fun onShowFileChooser(
             view: WebView,
             callback: ValueCallback<Array<Uri>>,

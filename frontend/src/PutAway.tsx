@@ -196,6 +196,13 @@ export function PutAway() {
           </p>
         )}
         {items.length > 0 && <ul>{items.map(row)}</ul>}
+        <button
+          type="button"
+          className="text spaced"
+          onClick={() => navigate({ page: "scan", mode: "in" })}
+        >
+          Liever scannen
+        </button>
       </main>
     </div>
   );

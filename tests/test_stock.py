@@ -288,7 +288,8 @@ def test_update_keeps_the_stock(database: Database) -> None:
         "ALTER TABLE meal DROP COLUMN leftover;"
         "ALTER TABLE recipe DROP COLUMN sauces;"
         "ALTER TABLE stock_lot DROP COLUMN name;"
-        "ALTER TABLE stock_lot DROP COLUMN opened_on; PRAGMA user_version = 9;"
+        "ALTER TABLE stock_lot DROP COLUMN opened_on; DROP TABLE barcode;"
+        "PRAGMA user_version = 9;"
     )
     database.close()
     database.open()

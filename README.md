@@ -19,6 +19,8 @@ Een kookapp binnen Home Assistant, met een gedeelde boodschappenlijst, eigen rec
 - Geef je bij knoflook de maat van een bol de naam “bol”, dan toont de app bollen en tenen.
 - Is er volgens de voorraad maar net genoeg van iets dat een schatting is, dan vraagt “Lijst maken” om dat even te controleren. Dat gebeurt tot anderhalf keer zoveel als nodig, en bij knoflook tot twee keer zoveel. In de planning staat het dan bij de maaltijd.
 - Bij Voorraad zie je wat er in de kast, koelkast en vriezer ligt. Je vult het zelf aan, of via “Opruimen” na het boodschappen doen. “Gekookt” boekt de ingrediënten af. Dit kan allemaal ook zonder bereik.
+- Met “Scannen” bij Voorraad gebruik je de barcode. “Inboeken” zet het in de voorraad en haalt het van de boodschappenlijst. “Leeg” boekt een verpakking af, waarna je hem met één tik op de lijst zet. “Controleren” loopt langs wat er volgens de app in de kast, koelkast of vriezer ligt.
+- Een nieuwe barcode koppel je één keer aan een product. De app zoekt de naam en inhoud daarvoor op bij [Open Food Facts](https://world.openfoodfacts.org); alleen de cijfers van de barcode gaan daarheen. Meekijken met de camera kan alleen via `https://`. Anders maak je een foto of typ je de cijfers.
 - Restjes en kant-en-klaar eten, zoals soep, noteer je met een naam en een aantal porties. Na het koken kan dat ook via “Gekookt”. De app stelt een datum voor: 2 dagen in de koelkast, 3 maanden in de vriezer.
 - Blijft er na een maaltijd een halve prei of een restje room over dat de week erna nergens voor nodig is, dan staat dat bij die maaltijd. Bij “Gekookt” boek je het met één tik mee af.
 - Restjes en kant-en-klaar eten kies je bij het inplannen net als een recept. De app houdt de porties daarvoor apart, herinnert aan het ontdooien, en boekt ze af met “Opgegeten”.
@@ -62,7 +64,7 @@ Controle: zet de telefoon in vliegtuigstand, sluit de app en open hem opnieuw. D
 
 ## Zonder Home Assistant, op één Android-telefoon
 
-Er is ook een losse app. Die werkt zonder Home Assistant of account, en deelt niets met andere telefoons. Internet is alleen nodig om een recept van een website over te nemen. Hij heeft dezelfde schermen en geeft zelf de ontdooimeldingen. Hoe laat je eet en wanneer de meldingen komen, stel je in met de knop rechtsboven. Nodig is Android 8 of nieuwer op een telefoon met 64 bits.
+Er is ook een losse app. Die werkt zonder Home Assistant of account, en deelt niets met andere telefoons. Internet is alleen nodig om een recept van een website over te nemen en om een nieuwe barcode op te zoeken. Hij heeft dezelfde schermen en geeft zelf de ontdooimeldingen. Hoe laat je eet en wanneer de meldingen komen, stel je in met de knop rechtsboven. Nodig is Android 8 of nieuwer op een telefoon met 64 bits.
 
 De app staat niet in de Play Store; je installeert een APK-bestand. Een nieuwere versie installeer je eroverheen, en de gegevens blijven dan staan. Verwijder je de app, dan zijn de gegevens weg. Maak daarom af en toe een back-up, bij de instellingen. Daarmee zet je alles ook over op een andere telefoon.
 

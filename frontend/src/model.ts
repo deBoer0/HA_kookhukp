@@ -123,6 +123,18 @@ export interface Shop {
   rev: number;
 }
 
+/** Which product is behind a barcode. */
+export interface Barcode {
+  /** The code itself: 8 or 13 digits. */
+  id: string;
+  /** Null for one that was taken away from a product. */
+  product_id: string | null;
+  /** What is in one pack. Null: a single piece, or we do not know. */
+  size: number | null;
+  removed: boolean;
+  rev: number;
+}
+
 /** What is set in Home Assistant, or in the app on one phone. There is one of these. */
 export interface Settings {
   id: string;
@@ -224,6 +236,7 @@ export interface CookbookRows {
   stock: Lot[];
   shops: Shop[];
   settings: Settings[];
+  barcodes: Barcode[];
 }
 
 export type NewProduct = Pick<Product, "id" | "name" | "unit">;
@@ -293,6 +306,7 @@ export type Change =
   | ({ type: "edit"; id: string; name?: string } & Partial<ItemPurchase>)
   | { type: "check"; id: string; checked: boolean }
   | ShopChange
+  | ({ type: "barcode" } & Pick<Barcode, "id" | "product_id" | "size">)
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] }
   | StockChange;

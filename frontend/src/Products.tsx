@@ -17,6 +17,7 @@ import {
   type Product,
 } from "./model";
 import { LinkRow, requestProblem } from "./Recipes";
+import { contentOf } from "./scan";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { NO_SHOP } from "./groups";
 
@@ -215,6 +216,41 @@ function toRequest(form: Form, cookbook: CookbookRows): CookbookRequest | string
     },
     new_products: newProducts,
   };
+}
+
+/** To take away one that was linked to the wrong product. This also works offline. */
+function ProductBarcodes({ product }: { product: Product }) {
+  const { state, sync, showToast } = useShell();
+  const barcodes = state.cookbook!.barcodes.filter((row) => row.product_id === product.id);
+  if (barcodes.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <h3>Barcodes</h3>
+      <div className="chips">
+        {barcodes.map(({ id, size }) => (
+          <span key={id} className="chip chosen">
+            {[id, contentOf(size, product)].filter(Boolean).join(" · ")}
+            <button
+              type="button"
+              aria-label={`Barcode ${id} weghalen`}
+              onClick={() => {
+                sync.change({ type: "barcode", id, product_id: null, size: null });
+                showToast({
+                  text: "Barcode weggehaald.",
+                  undo: () =>
+                    sync.change({ type: "barcode", id, product_id: product.id, size }),
+                });
+              }}
+            >
+              <Icon path={icons.close} />
+            </button>
+          </span>
+        ))}
+      </div>
+    </>
+  );
 }
 
 function ProductForm({ product, cookbook }: { product?: Product; cookbook: CookbookRows }) {
@@ -566,6 +602,8 @@ function ProductForm({ product, cookbook }: { product?: Product; cookbook: Cookb
             </Field>
           </>
         )}
+
+        {product && <ProductBarcodes product={product} />}
 
         {usedIn.length > 0 && (
           <p className="hint spaced">Zit in: {usedIn.map((recipe) => recipe.name).join(", ")}</p>

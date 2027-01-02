@@ -211,6 +211,24 @@ async function closeApp(device) {
   assert.deepEqual(await stock(page), ["1000 freezer", "500 fridge"]);
   console.log("ok: 500 g went to the refrigerator");
 
+  // Scan something: the camera works, and a code that is typed goes in the stock.
+  await page.getByRole("button", { name: "Voorraad", exact: true }).click();
+  await page.getByRole("button", { name: "Scannen" }).click();
+  await until("the question about the camera", () => tap("While using the app"));
+  await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+  await page.getByRole("button", { name: "Cijfers typen" }).click();
+  await page.getByLabel("Cijfers onder de barcode").fill("8076800195057");
+  await page.getByRole("button", { name: "Zoek", exact: true }).click();
+  await page.getByLabel("Product", { exact: true }).fill("Penne");
+  await page.getByLabel("Inhoud van één verpakking").fill("500 g");
+  await page.getByRole("button", { name: "Opslaan" }).click();
+  await page.getByRole("button", { name: "Eén Penne meer" }).waitFor();
+  await sleep(1000);
+  shot("5b-scan");
+  assert.deepEqual(await stock(page), ["1000 freezer", "500 fridge", "500 pantry"]);
+  await page.getByRole("button", { name: "Ongedaan maken" }).click();
+  await until("the stock as it was", async () => (await stock(page)).length === 2);
+
   // Send a recipe to someone.
   await page.getByRole("button", { name: "Recepten", exact: true }).click();
   await page.getByText("Kip tandoori").click();

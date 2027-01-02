@@ -7,6 +7,7 @@ import { EditProduct, Products } from "./Products";
 import { PutAway } from "./PutAway";
 import { EditRecipe } from "./RecipeForm";
 import { RecipePage, Recipes } from "./Recipes";
+import { Scan } from "./ScanPage";
 import { Shopping } from "./Shopping";
 import { Shops } from "./Shops";
 import { Settings } from "./Settings";
@@ -139,7 +140,7 @@ function tabOf({ page }: View): "shopping" | "planning" | "stock" | "recipes" {
   if (["shopping", "put-away", "shops"].includes(page)) {
     return "shopping";
   }
-  if (page === "stock" || page === "stock-product" || page === "leftover") {
+  if (["stock", "stock-product", "leftover", "scan"].includes(page)) {
     return "stock";
   }
   return ["planning", "weekly", "make-list", "edit-meal", "cook"].includes(page) ? "planning" : "recipes";
@@ -157,6 +158,8 @@ function Page({ view }: { view: View }) {
       return <PutAway />;
     case "stock":
       return <Stock />;
+    case "scan":
+      return <Scan mode={view.mode} />;
     case "stock-product":
       return <StockProduct key={view.id} id={view.id} />;
     case "leftover":

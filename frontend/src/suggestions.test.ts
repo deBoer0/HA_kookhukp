@@ -18,7 +18,7 @@ const meal = (recipe_id: string, date: string) =>
 
 function results(rows: Partial<CookbookRows>) {
   const products = ["rijst", "kip", "ui", "komijn", "prei"].map((id) => product(id));
-  const cookbook = { products, recipes: [], meals: [], stock: [], weekly: [], shops: [], settings: [] };
+  const cookbook = { products, recipes: [], meals: [], stock: [], weekly: [], shops: [], settings: [], barcodes: [] };
   return suggest({ ...cookbook, ...rows }, MOMENT, (row) => row.servings, NOW);
 }
 const names = (rows: Partial<CookbookRows>) => results(rows).map((row) => row.recipe.id);
@@ -110,7 +110,7 @@ test("leftovers of the same name go together, without what another meal takes", 
   const left = (id: string, name: string, amount: number | null, values: Partial<Lot> = {}) =>
     lot(id, amount, { product_id: null, name, ...values });
   const cookbook = {
-    ...{ products: [], recipes: [], weekly: [], shops: [], settings: [] },
+    ...{ products: [], recipes: [], weekly: [], shops: [], settings: [], barcodes: [] },
     stock: [
       left("a", "Soep", 3, { place: "freezer", best_before: "2027-03-01" }),
       left("b", "soep", 1, { best_before: "2026-12-26" }),

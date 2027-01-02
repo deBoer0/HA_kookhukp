@@ -98,7 +98,7 @@ function UseFirst({ cookbook }: { cookbook: CookbookRows }) {
 }
 
 export function Stock() {
-  const { state, sync, showToast } = useShell();
+  const { state, sync, showToast, navigate } = useShell();
   const [adding, setAdding] = useState(false);
   const [addingLeftover, setAddingLeftover] = useState(false);
   const [search, setSearch] = useState("");
@@ -195,6 +195,14 @@ export function Stock() {
                   enterKeyHint="search"
                   onChange={(event) => setSearch(event.target.value)}
                 />
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-label="Scannen"
+                  onClick={() => navigate({ page: "scan" })}
+                >
+                  <Icon path={icons.scan} />
+                </button>
                 <button
                   type="button"
                   className="primary"
@@ -417,7 +425,7 @@ const LEVELS: [string, number][] = [
 ];
 
 /** Everything that can be changed about one lot. All of it also works offline. */
-function LotCard({ lot, product }: { lot: Lot; product: Product }) {
+export function LotCard({ lot, product }: { lot: Lot; product: Product }) {
   const { sync, showToast } = useShell();
   const [filling, setFilling] = useState(false);
   const until = useBy(lot, product);

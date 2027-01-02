@@ -7,6 +7,7 @@ export type View =
   /** Only in the app on one phone. */
   | { page: "settings" }
   | { page: "import-recipe" }
+  | { page: "scan"; mode?: ScanMode }
   /** The week that starts on this monday, or the current one. */
   | { page: "planning"; week?: string }
   /** Only those for this meal. */
@@ -19,6 +20,9 @@ export type View =
   | { page: "edit-product"; id?: string }
   /** Copy is the recipe to make a variant of, for the meal form if new_id is given. */
   | { page: "edit-recipe"; id?: string; copy?: string; new_id?: string; kind?: Kind; imported?: boolean };
+
+/** What a scan does: put it away, throw it away, or look whether the stock is right. */
+export type ScanMode = "in" | "empty" | "check";
 
 export interface MealStart {
   date?: string;
@@ -98,6 +102,8 @@ export const icons = {
     "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v6h14V5zm0 8v6h14v-6zm5-6h4v2h-4zm0 8h4v2h-4z",
   drag: "M4 7h16v2H4zm0 4h16v2H4zm0 4h16v2H4z",
   remove: "M5 11h14v2H5z",
+  scan: "M3 5h2v14H3zm4 0h1v14H7zm3 0h3v14h-3zm5 0h1v14h-1zm3 0h3v14h-3z",
+  light: "M7 2v11h3v9l7-12h-4l4-8z",
   settings:
     "M3 17v2h6v-2zm0-12v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z",
 };
