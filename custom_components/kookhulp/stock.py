@@ -99,6 +99,8 @@ OPS: dict[str, dict[Any, Any]] = {
         vol.Required("place"): vol.In(PLACES),
         vol.Optional("best_before", default=None): _DAY,
         vol.Optional("opened", default=False): bool,
+        # Such as penne, for pasta.
+        vol.Optional("variety", default=None): vol.Any(None, NAME),
         # The item of the shopping list that is put away.
         vol.Optional("item_id", default=None): vol.Any(None, ID),
     },
@@ -113,6 +115,7 @@ OPS: dict[str, dict[Any, Any]] = {
         vol.Optional("place"): vol.In(PLACES),
         vol.Optional("best_before"): _DAY,
         vol.Optional("opened_on"): _DAY,
+        vol.Optional("variety"): vol.Any(None, NAME),
     },
     # Without an amount, or with all there is, the lot itself moves.
     "stock_move": {
@@ -203,7 +206,7 @@ class Stock:
         elif op["type"] == "stock_edit":
             values = {
                 key: op[key]
-                for key in ("place", "best_before", "opened_on")
+                for key in ("place", "best_before", "opened_on", "variety")
                 if key in op
             }
             if "place" in values:
@@ -248,8 +251,8 @@ class Stock:
         opened = lot["opened"] or _is_partial(lot["amount"], lot["size"])
         self._db.conn.execute(
             "INSERT INTO stock_lot (id, product_id, name, size, amount, opened, "
-            "opened_on, place, best_before, thawed_on, added_at, rev) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            "opened_on, place, best_before, thawed_on, variety, added_at, rev) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
             (
                 lot["id"],
                 lot["product_id"],
@@ -261,6 +264,7 @@ class Stock:
                 lot["place"],
                 lot["best_before"],
                 lot["thawed_on"],
+                lot["variety"],
                 time.time(),
                 self._db.next_rev(),
             ),
@@ -504,6 +508,7 @@ def _lot(row: sqlite3.Row) -> dict[str, Any]:
         "place": row["place"],
         "best_before": row["best_before"],
         "thawed_on": row["thawed_on"],
+        "variety": row["variety"],
         "added_at": row["added_at"],
         "removed": row["removed_at"] is not None,
         "rev": row["rev"],

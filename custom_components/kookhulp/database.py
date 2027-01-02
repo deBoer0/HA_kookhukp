@@ -15,14 +15,14 @@ from uuid import uuid4
 
 import voluptuous as vol
 
-from . import cookbook, planning, shops, stock
+from . import barcodes, cookbook, planning, shops, stock
 from .sauces import is_sauce
 from .spoons import teaspoon_of
 from .validation import ID, IDS, NAME, PURCHASE, QUANTITY, Changes
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 _SHOPPING_SCHEMA = """
 CREATE TABLE shopping_item (
@@ -85,6 +85,7 @@ _OPS = {
     ),
     "check": _op("check", {vol.Required("id"): ID, vol.Required("checked"): bool}),
     "shop": _op("shop", shops.CHOOSE),
+    "barcode": _op("barcode", barcodes.CHOOSE),
     "remove": _op("remove", {vol.Required("ids"): IDS}),
     "restore": _op("restore", {vol.Required("ids"): IDS}),
     **{op_type: _op(op_type, fields) for op_type, fields in stock.OPS.items()},
@@ -103,6 +104,7 @@ class Database:
         self.planning = planning.Planning(self)
         self.stock = stock.Stock(self)
         self.shops = shops.Shops(self)
+        self.barcodes = barcodes.Barcodes(self)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -184,6 +186,7 @@ class Database:
             planning.LEFTOVER_SCHEMA,
             shops.SCHEMA,
             shops.ORDER_SCHEMA,
+            barcodes.SCHEMA,
         ]
         for number, step in enumerate(steps[version:], version + 1):
             self.conn.executescript(
@@ -258,6 +261,7 @@ class Database:
                 "products": self._existing_products(products),
                 "stock": self.stock.lots(changed),
                 "meals": self.planning.meals(changed),
+                "barcodes": self.barcodes.rows(changed),
             }
         return changes, rejected
 
@@ -304,6 +308,10 @@ class Database:
                 self.cookbook.remember_size(op["product_id"], op["size"])
         if op["type"] == "shop":
             self.shops.choose(op)
+            return
+        if op["type"] == "barcode":
+            if op["product_id"] is None or self._has_product(op["product_id"]):
+                self.barcodes.choose(op)
             return
         if op["type"] == "add":
             shop = self.shops.last_of(None if op["product_id"] else op["name"])

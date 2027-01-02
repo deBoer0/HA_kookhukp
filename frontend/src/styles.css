@@ -927,3 +927,93 @@
 .app:has(.ghost) .toast {
   visibility: hidden;
 }
+
+.app .camera {
+  margin-bottom: 12px;
+}
+
+.app .camera .view {
+  position: relative;
+  overflow: hidden;
+  height: min(38vh, 320px);
+  border-radius: 14px;
+  background: #101511;
+}
+
+.app .camera video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.app .camera .aim {
+  position: absolute;
+  inset: 20% 12%;
+  border: 3px solid rgb(255 255 255 / 85%);
+  border-radius: 14px;
+}
+
+.app .camera .flash {
+  position: absolute;
+  inset: 0;
+  background: #8fd0ab;
+  opacity: 0;
+  animation: kookhulp-flash 0.5s;
+}
+
+@keyframes kookhulp-flash {
+  from {
+    opacity: 0.8;
+  }
+}
+
+.app .camera .view .icon {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  background: rgb(0 0 0 / 55%);
+  color: #ffffff;
+}
+
+.app .camera .view .icon[aria-pressed="true"] {
+  background: #ffffff;
+  color: #101511;
+}
+
+.app .camera label.secondary {
+  position: relative;
+  overflow: hidden;
+}
+
+/* Still there for the keyboard and a screen reader. */
+.app .camera input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
+.app .put-away .head {
+  gap: 8px;
+  min-height: 60px;
+  padding: 8px 8px 0 16px;
+}
+
+.app .put-away .head + .extra {
+  padding-left: 16px;
+}
+
+.app .put-away .actions .text:first-child {
+  margin-left: -8px;
+}
+
+.app .variety {
+  margin: 8px 0 -8px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.app .take > .chips {
+  margin: 0 16px 12px;
+}

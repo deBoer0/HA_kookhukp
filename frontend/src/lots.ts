@@ -115,6 +115,7 @@ export function applyStockOps(
             opened,
             opened_on: opened ? today() : null,
             best_before: op.best_before ?? null,
+            variety: op.variety ?? null,
             thawed_on: null,
             added_at: Date.now() / 1000,
             removed: false,
@@ -130,6 +131,7 @@ export function applyStockOps(
           ...move(lot, op.place ?? lot.place),
           ...(op.best_before !== undefined && { best_before: op.best_before }),
           ...(op.opened_on !== undefined && { opened_on: op.opened_on }),
+          ...(op.variety !== undefined && { variety: op.variety }),
         }));
         break;
       case "stock_move": {
@@ -258,6 +260,11 @@ export function formatTotal(lots: Lot[], product: Product): string {
   const about = lots.some((lot) => lot.opened) ? "± " : "";
   return total === null ? "in huis" : about + formatRounded(total, product);
 }
+
+/** Such as Penne and Spaghetti, for pasta. */
+export const varietiesOf = (lots: Lot[]): string[] => [
+  ...new Set(lots.flatMap(({ variety }) => variety || [])),
+];
 
 /** Such as 2 dicht, 1 open. */
 export function describePacks(lots: Lot[]): string {

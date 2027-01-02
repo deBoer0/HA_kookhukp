@@ -13,6 +13,7 @@ const NOTHING: CookbookRows = {
   stock: [],
   shops: [],
   settings: [],
+  barcodes: [],
 };
 
 /** A server that applies "add" and "check", behind a connection we can break. */

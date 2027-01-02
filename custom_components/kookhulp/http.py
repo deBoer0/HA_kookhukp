@@ -11,9 +11,10 @@ from .const import APP_URL
 
 APP_DIR = Path(__file__).parent / "app"
 
-_COMPRESSIBLE = (".css", ".html", ".js", ".svg", ".webmanifest")
+_TEXT = (".css", ".html", ".js", ".svg", ".webmanifest")
 _CONTENT_TYPES = {
     ".js": "text/javascript",
+    ".wasm": "application/wasm",
     ".webmanifest": "application/manifest+json",
 }
 
@@ -72,7 +73,8 @@ class AppView(HomeAssistantView):
         response = web.Response(
             body=body, content_type=content_type, headers={"Cache-Control": cache}
         )
-        if suffix in _COMPRESSIBLE:
+        if suffix in _TEXT:
             response.charset = "utf-8"
+        if suffix in (*_TEXT, ".wasm"):
             response.enable_compression()
         return response

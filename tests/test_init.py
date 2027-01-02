@@ -85,6 +85,7 @@ async def test_change_reaches_other_phone(
         "weekly": [],
         "stock": [],
         "shops": [],
+        "barcodes": [],
         "settings": [],
     }
     assert event["items"][0]["name"] == "Melk"

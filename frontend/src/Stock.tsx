@@ -17,7 +17,9 @@ import {
   PLACES,
   toFoundLot,
   useBy,
+  varietiesOf,
 } from "./lots";
+import { readVariety } from "./scan";
 import { OpenedDays, ThawTime } from "./thaw";
 
 type UseBy = NonNullable<ReturnType<typeof useBy>>;
@@ -77,7 +79,10 @@ function UseFirst({ cookbook }: { cookbook: CookbookRows }) {
               }
             >
               <span className="label">
-                <span className="product">{product?.name ?? lot.name}</span>
+                <span className="product">
+                  {product?.name ?? lot.name}
+                  {lot.variety && ` (${lot.variety})`}
+                </span>
                 <DayText until={until} />
               </span>
               <span className="amount">
@@ -98,7 +103,7 @@ function UseFirst({ cookbook }: { cookbook: CookbookRows }) {
 }
 
 export function Stock() {
-  const { state, sync, showToast } = useShell();
+  const { state, sync, showToast, navigate } = useShell();
   const [adding, setAdding] = useState(false);
   const [addingLeftover, setAddingLeftover] = useState(false);
   const [search, setSearch] = useState("");
@@ -197,6 +202,14 @@ export function Stock() {
                 />
                 <button
                   type="button"
+                  className="secondary"
+                  aria-label="Scannen"
+                  onClick={() => navigate({ page: "scan" })}
+                >
+                  <Icon path={icons.scan} />
+                </button>
+                <button
+                  type="button"
                   className="primary"
                   onClick={() => {
                     setSearch("");
@@ -273,7 +286,7 @@ function StockRow({ product, lots }: { product: Product; lots: Lot[] }) {
   const { navigate } = useShell();
   const until = lots.flatMap((lot) => useBy(lot, product) ?? []).sort(byDay)[0];
   const thawed = lots.flatMap((lot) => lot.thawed_on ?? []).sort()[0];
-  const details = [describePacks(lots), thawed && `ontdooid op ${shortDay(thawed)}`].filter(
+  const details = [varietiesOf(lots).join(", "), describePacks(lots), thawed && `ontdooid op ${shortDay(thawed)}`].filter(
     Boolean,
   );
   return (
@@ -417,7 +430,7 @@ const LEVELS: [string, number][] = [
 ];
 
 /** Everything that can be changed about one lot. All of it also works offline. */
-function LotCard({ lot, product }: { lot: Lot; product: Product }) {
+export function LotCard({ lot, product }: { lot: Lot; product: Product }) {
   const { sync, showToast } = useShell();
   const [filling, setFilling] = useState(false);
   const until = useBy(lot, product);
@@ -476,6 +489,7 @@ function LotCard({ lot, product }: { lot: Lot; product: Product }) {
 
   return (
     <section className="lot" aria-label={title}>
+      {lot.variety && <p className="variety">{lot.variety}</p>}
       <div className="section-head">
         <h2>{title}</h2>
         {amount !== null && (size !== null || product.unit === "stuks") && (
@@ -633,6 +647,13 @@ function LotCard({ lot, product }: { lot: Lot; product: Product }) {
           />
         )}
       </Field>
+      <Variety
+        key={lot.variety}
+        value={lot.variety ?? ""}
+        onChange={(variety) =>
+          sync.change({ type: "stock_edit", id: lot.id, variety: readVariety(variety, product) })
+        }
+      />
       <div className="actions">
         <button
           type="button"
@@ -649,6 +670,27 @@ function LotCard({ lot, product }: { lot: Lot; product: Product }) {
         </button>
       </div>
     </section>
+  );
+}
+
+function Variety({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+  const [text, setText] = useState(value);
+  return (
+    <Field label="Soort">
+      {(field) => (
+        <input
+          id={field}
+          value={text}
+          placeholder="Mag leeg, bijvoorbeeld penne"
+          maxLength={200}
+          autoComplete="off"
+          enterKeyHint="done"
+          onChange={(event) => setText(event.target.value)}
+          onBlur={() => text.trim() !== value && onChange(text)}
+          onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+        />
+      )}
+    </Field>
   );
 }
 

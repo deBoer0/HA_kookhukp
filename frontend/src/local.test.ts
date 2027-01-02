@@ -5,7 +5,7 @@ import type { Item } from "./model";
 import { Storage } from "./storage";
 import { Sync } from "./sync";
 
-const NOTHING = { products: [], recipes: [], meals: [], weekly: [], stock: [], shops: [], settings: [] };
+const NOTHING = { products: [], recipes: [], meals: [], weekly: [], stock: [], shops: [], settings: [], barcodes: [] };
 const MILK = { id: "a", name: "Melk", quantity: "", added_at: 1, removed: false, rev: 1 } as unknown as Item;
 
 test("keeps working without reception, and gets what a reminder changes", async () => {

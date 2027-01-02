@@ -15,6 +15,7 @@ import {
 } from "./model";
 import { applyStockOps } from "./lots";
 import { applyShopOps } from "./groups";
+import { applyBarcodeOps } from "./scan";
 import type { Phone, WebPage } from "./shell";
 import type { Storage } from "./storage";
 
@@ -82,6 +83,7 @@ const toMaps = (rows: Partial<CookbookRows>): RowMaps => ({
   stock: byId(rows.stock ?? []),
   shops: byId(rows.shops ?? []),
   settings: byId(rows.settings ?? []),
+  barcodes: byId(rows.barcodes ?? []),
 });
 
 const existing = <T extends { removed: boolean }>(rows: ReadonlyMap<string, T>): T[] =>
@@ -228,8 +230,9 @@ export class Sync {
 
   private mergeCookbook(changed: Partial<CookbookRows>): void {
     const { products = [], recipes = [], meals = [], weekly = [] } = changed;
-    const { stock = [], shops = [], settings = [] } = changed;
-    if ([products, recipes, meals, weekly, stock, shops, settings].some((rows) => rows.length)) {
+    const { stock = [], shops = [], settings = [], barcodes = [] } = changed;
+    const all = [products, recipes, meals, weekly, stock, shops, settings, barcodes];
+    if (all.some((rows) => rows.length)) {
       this.rows = {
         products: mergeRows(this.rows.products, products),
         recipes: mergeRows(this.rows.recipes, recipes),
@@ -238,6 +241,7 @@ export class Sync {
         stock: mergeRows(this.rows.stock, stock),
         shops: mergeRows(this.rows.shops, shops),
         settings: mergeRows(this.rows.settings, settings),
+        barcodes: mergeRows(this.rows.barcodes, barcodes),
       };
       this.saveCookbook();
     }
@@ -257,6 +261,7 @@ export class Sync {
       stock: existing(this.rows.stock),
       shops: existing(this.rows.shops).sort((a, b) => a.position - b.position),
       settings: existing(this.rows.settings),
+      barcodes: existing(this.rows.barcodes),
     };
   }
 
@@ -271,6 +276,7 @@ export class Sync {
       products: applyShopOps(this.cookbook.products, this.outbox),
       stock: existing(stock),
       meals: existing(meals).sort(byMoment),
+      barcodes: existing(applyBarcodeOps(this.rows.barcodes, this.outbox)),
     };
   }
 
@@ -365,7 +371,7 @@ export class Sync {
         const batch = this.outbox.slice(0, BATCH_SIZE);
         const result = await this.withTimeout(
           this.connection.sendMessagePromise<
-            Pick<CookbookRows, "products" | "stock" | "meals"> & {
+            Pick<CookbookRows, "products" | "stock" | "meals" | "barcodes"> & {
               items: Item[];
               rejected: string[];
             }
@@ -375,8 +381,8 @@ export class Sync {
           }),
         );
         this.server = mergeRows(this.server, result.items);
-        const { products, stock, meals } = result;
-        this.mergeCookbook({ products, stock, meals });
+        const { products, stock, meals, barcodes } = result;
+        this.mergeCookbook({ products, stock, meals, barcodes });
         const sent = new Set(batch.map((op) => op.op_id));
         this.outbox = this.outbox.filter((op) => !sent.has(op.op_id));
         if (result.rejected.length) {

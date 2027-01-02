@@ -60,7 +60,8 @@ CHANGES: list[tuple[str, dict[Any, Any], Change]] = [
 def all_kinds(changes: Changes) -> Changes:
     """Fill in the kinds without a change, so the app does not have to check."""
     kinds = ["items", "products", "recipes", "meals", "weekly", "stock", "shops"]
-    return {kind: changes.get(kind, []) for kind in [*kinds, "settings"]}
+    kinds += ["barcodes", "settings"]
+    return {kind: changes.get(kind, []) for kind in kinds}
 
 
 def read_all(database: Database, settings: Settings) -> Changes:
@@ -71,5 +72,6 @@ def read_all(database: Database, settings: Settings) -> Changes:
         **database.planning.read(),
         "stock": database.stock.read(),
         **database.shops.read(),
+        **database.barcodes.read(),
         "settings": [settings.as_row()],
     }

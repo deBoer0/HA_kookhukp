@@ -36,7 +36,7 @@ export default defineConfig({
       filename: "sw.ts",
       injectManifest: {
         // The panel only runs inside Home Assistant, which needs a connection.
-        globPatterns: ["**/*.{html,js,css,png}"],
+        globPatterns: ["**/*.{html,js,css,png,wasm}"],
         globIgnores: ["panel.js"],
       },
     }),
