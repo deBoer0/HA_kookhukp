@@ -10,20 +10,24 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from .validation import AMOUNT, ID, Changes
+from .validation import AMOUNT, ID, NAME, Changes
 
 if TYPE_CHECKING:
     from .database import Database
 
 # The size is what is in one pack, in the unit of the product. Without one it is a
-# single piece, or we do not know how much is in it.
+# single piece, or we do not know how much is in it. The variety is for a product that
+# stands for several, such as penne for pasta: recipes only ask for pasta. Each pack in
+# the stock has it too.
 SCHEMA = """
 CREATE TABLE barcode (
     code TEXT PRIMARY KEY,
     product_id TEXT REFERENCES product (id),
     size REAL,
+    variety TEXT,
     rev INTEGER NOT NULL
 );
+ALTER TABLE stock_lot ADD COLUMN variety TEXT;
 """
 
 # The app turns the 12 digits of an American code into 13.
@@ -36,6 +40,7 @@ CHOOSE = {
     # Null: it does not belong to a product any more.
     vol.Required("product_id"): vol.Any(None, ID),
     vol.Optional("size", default=None): vol.Any(None, AMOUNT),
+    vol.Optional("variety", default=None): vol.Any(None, NAME),
 }
 
 
@@ -70,13 +75,15 @@ class Barcodes:
     def choose(self, op: dict[str, Any]) -> None:
         """Remember the product of a code."""
         self._db.conn.execute(
-            "INSERT INTO barcode (code, product_id, size, rev) VALUES (?, ?, ?, ?) "
+            "INSERT INTO barcode (code, product_id, size, variety, rev) "
+            "VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (code) DO UPDATE SET product_id = excluded.product_id, "
-            "size = excluded.size, rev = excluded.rev",
+            "size = excluded.size, variety = excluded.variety, rev = excluded.rev",
             (
                 op["id"],
                 op["product_id"],
                 op["size"] if op["product_id"] else None,
+                op["variety"] if op["product_id"] else None,
                 self._db.next_rev(),
             ),
         )
@@ -87,6 +94,7 @@ def _barcode(row: Any) -> dict[str, Any]:
         "id": row["code"],
         "product_id": row["product_id"],
         "size": row["size"],
+        "variety": row["variety"],
         "removed": row["product_id"] is None,
         "rev": row["rev"],
     }

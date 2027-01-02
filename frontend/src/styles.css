@@ -1007,3 +1007,13 @@
 .app .put-away .actions .text:first-child {
   margin-left: -8px;
 }
+
+.app .variety {
+  margin: 8px 0 -8px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.app .take > .chips {
+  margin: 0 16px 12px;
+}

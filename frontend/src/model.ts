@@ -107,6 +107,8 @@ export interface Lot {
   opened: boolean;
   /** Since when, if that is known. */
   opened_on?: string | null;
+  /** Such as penne, for pasta. Missing before version 0.21.0. */
+  variety?: string | null;
   place: Place;
   best_before: string | null;
   thawed_on: string | null;
@@ -131,6 +133,8 @@ export interface Barcode {
   product_id: string | null;
   /** What is in one pack. Null: a single piece, or we do not know. */
   size: number | null;
+  /** For a product that stands for several, such as penne for pasta. */
+  variety: string | null;
   removed: boolean;
   rev: number;
 }
@@ -306,7 +310,7 @@ export type Change =
   | ({ type: "edit"; id: string; name?: string } & Partial<ItemPurchase>)
   | { type: "check"; id: string; checked: boolean }
   | ShopChange
-  | ({ type: "barcode" } & Pick<Barcode, "id" | "product_id" | "size">)
+  | ({ type: "barcode" } & Pick<Barcode, "id" | "product_id" | "size" | "variety">)
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] }
   | StockChange;
@@ -336,6 +340,7 @@ export type StockChange =
       id: string;
       opened?: boolean;
       best_before?: string | null;
+      variety?: string | null;
       /** The item of the shopping list that is put away. */
       item_id?: string;
     } & Pick<Lot, "product_id" | "name" | "size" | "amount" | "place">)
@@ -347,6 +352,7 @@ export type StockChange =
       place?: Place;
       best_before?: string | null;
       opened_on?: string | null;
+      variety?: string | null;
     }
   /** Without an amount the lot itself moves, otherwise a part of it gets new_id. */
   | {

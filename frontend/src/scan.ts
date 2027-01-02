@@ -2,7 +2,7 @@
 
 import { formatSize, parseSize, purchase, type Purchase } from "./amounts";
 import { packs, useBy } from "./lots";
-import type { Barcode, Item, Lot, Op, Product, StockChange } from "./model";
+import { type Barcode, type Item, type Lot, type Op, type Product, sameName, type StockChange } from "./model";
 
 /** Show changes that the server has not confirmed yet. */
 export function applyBarcodeOps(
@@ -12,9 +12,9 @@ export function applyBarcodeOps(
   const result = new Map(barcodes);
   for (const op of ops) {
     if (op.type === "barcode") {
-      const { id, product_id, size } = op;
+      const { id, product_id, size, variety } = op;
       const rev = result.get(id)?.rev ?? 0;
-      result.set(id, { id, product_id, size, removed: product_id === null, rev });
+      result.set(id, { id, product_id, size, variety, removed: product_id === null, rev });
     }
   }
   return result;
@@ -64,10 +64,12 @@ export interface Food {
   brand: string;
   /** As it is on the pack, such as 500 g. */
   content: string;
+  /** What kind of food it is, such as Pasta. */
+  kinds: string[];
 }
 
 export const foodUrl = (code: string) =>
-  `https://world.openfoodfacts.org/api/v2/product/${code}?fields=product_name,product_name_nl,quantity,brands`;
+  `https://world.openfoodfacts.org/api/v2/product/${code}?lc=nl&fields=product_name,product_name_nl,quantity,brands,categories_tags_nl`;
 
 /** Read the answer of Open Food Facts, which anyone can have filled in. */
 export function readFood(text: string): Food | null {
@@ -86,14 +88,40 @@ export function readFood(text: string): Food | null {
   };
   const name = field("product_name_nl") || field("product_name");
   const content = field("quantity").replace(/\s*(?:℮|\be)$/u, "");
-  return name ? { name, brand: field("brands").split(",")[0]!.trim(), content } : null;
+  const tags = (product as Record<string, unknown>)["categories_tags_nl"];
+  // Those without a Dutch name look like en:Cooking Sauces.
+  const kinds = (Array.isArray(tags) ? tags : []).filter(
+    (tag): tag is string => typeof tag === "string" && !/^\w\w:/.test(tag),
+  );
+  return name ? { name, brand: field("brands").split(",")[0]!.trim(), content, kinds } : null;
 }
 
 const wordsOf = (text: string) =>
   ` ${text.toLocaleLowerCase("nl").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 
-/** Our products of which the name is in that on the pack, the most precise ones first. */
-export function matchProducts(products: Product[], name: string): Product[] {
+/**
+ * Our products for what is in a pack, the best ones first: a name that is on the pack, or
+ * else the kind of food, such as pasta for spaghetti.
+ */
+export function matchProducts(
+  products: Product[],
+  { name, kinds }: Pick<Food, "name" | "kinds">,
+): Product[] {
+  const named = matchName(products, name);
+  const kindOf = (product: Product) =>
+    Math.max(
+      ...[product.name, ...product.aliases].map((known) =>
+        kinds.reduce((last, kind, index) => (sameName(kind, known) ? index : last), -1),
+      ),
+    );
+  // The kinds go from wide to narrow.
+  const ofKind = products
+    .filter((product) => !named.includes(product) && kindOf(product) >= 0)
+    .sort((a, b) => kindOf(b) - kindOf(a));
+  return [...named, ...ofKind].slice(0, 4);
+}
+
+function matchName(products: Product[], name: string): Product[] {
   const words = wordsOf(name);
   return products
     .map((product) => ({
@@ -106,9 +134,16 @@ export function matchProducts(products: Product[], name: string): Product[] {
     }))
     .filter(({ length }) => length > 0)
     .sort((a, b) => b.length - a.length)
-    .slice(0, 4)
     .map(({ product }) => product);
 }
+
+/** What was typed or found as the variety, unless that says nothing new. */
+export const readVariety = (text: string, product: Product) =>
+  text.trim() && !sameName(text, product.name) ? text.trim() : null;
+
+/** How well a lot fits a variety. Of what has none, we do not know what it is. */
+export const varietyRank = (lot: Lot, variety: string | null) =>
+  sameName(lot.variety ?? "", variety ?? "") ? 0 : lot.variety && variety ? 2 : 1;
 
 export interface Emptied {
   change: StockChange;
@@ -123,12 +158,14 @@ export function takeEmpty(
   lots: Lot[],
   product: Product,
   size: number | null,
+  variety: string | null = null,
 ): Emptied | null {
   const day = (lot: Lot) => useBy(lot, product)?.day ?? "9999";
   const [lot] = lots
     .filter((row) => row.product_id === product.id)
     .sort(
       (a, b) =>
+        varietyRank(a, variety) - varietyRank(b, variety) ||
         // A pack of another size is probably another pack.
         Number(b.size === size) - Number(a.size === size) ||
         Number(b.opened) - Number(a.opened) ||

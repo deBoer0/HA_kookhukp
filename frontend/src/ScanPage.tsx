@@ -7,7 +7,7 @@ import { formatTotal, placeName, PLACES, toLot } from "./lots";
 import { type Item, type Lot, newId, type Place, type Product, type StockChange } from "./model";
 import { usualSize } from "./needs";
 import { addToList, findItem, pick } from "./purchase";
-import { stillToBuy, takeEmpty } from "./scan";
+import { stillToBuy, takeEmpty, varietyRank } from "./scan";
 import { Header, Icon, icons, NoData, type ScanMode, useShell } from "./shell";
 import { LotCard, PlaceChips } from "./Stock";
 
@@ -24,6 +24,7 @@ interface PutIn {
   code: string;
   product_id: string;
   size: number | null;
+  variety: string | null;
   lot: string;
   /** False for what we do not count, and was there already. */
   added: boolean;
@@ -36,6 +37,7 @@ interface ThrownOut {
   code: string;
   product_id: string;
   size: number | null;
+  variety: string | null;
   /** Null if there was nothing in the stock. */
   undo: StockChange[] | null;
 }
@@ -44,14 +46,29 @@ type Scanned = PutIn | ThrownOut;
 /** What is checked already, for as long as the app is open. */
 let seenBefore: ReadonlySet<string> = new Set();
 let placeBefore: Place = "pantry";
-const seenKey = (place: Place, lot: Lot) => `${place}:${lot.product_id ?? lot.id}`;
+const seenKey = (place: Place, lot: Lot) =>
+  `${place}:${lot.product_id ?? lot.id}:${(lot.variety ?? "").toLocaleLowerCase("nl")}`;
+
+/** What of this product is in this place: of this variety, or else what may be. */
+function lotsHere(stock: Lot[], place: Place, { product_id, variety }: Checking): Lot[] {
+  const all = stock.filter((lot) => lot.place === place && lot.product_id === product_id);
+  const ranked = (rank: number) => all.filter((lot) => varietyRank(lot, variety) === rank);
+  const same = ranked(0);
+  return same.length > 0 ? same : ranked(1);
+}
+
+interface Checking {
+  product_id: string;
+  size: number | null;
+  variety: string | null;
+}
 
 export function Scan({ mode = "in" }: { mode?: ScanMode }) {
   const { state, sync, navigate } = useShell();
   const [scanned, setScanned] = useState<Scanned[]>([]);
   const [linking, setLinking] = useState<string | null>(null);
   const [place, setPlace] = useState(placeBefore);
-  const [checking, setChecking] = useState<{ product_id: string; size: number | null } | null>(null);
+  const [checking, setChecking] = useState<Checking | null>(null);
   const [seen, setSeen] = useState(seenBefore);
   const { cookbook } = state;
 
@@ -60,12 +77,15 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
     setSeen(keys);
   };
 
-  const putIn = (code: string, product: Product, size: number | null) => {
+  const putIn = (code: string, product: Product, size: number | null, variety: string | null) => {
     const { items, cookbook: now } = sync.getState();
     const listed = findItem(items, product.name, product);
     const before = scanned.find(
       (row): row is PutIn =>
-        row.mode === "in" && row.product_id === product.id && row.size === size,
+        row.mode === "in" &&
+        row.product_id === product.id &&
+        row.size === size &&
+        row.variety === variety,
     );
     const lot = now!.stock.find((row) =>
       before ? row.id === before.lot : !product.counted && row.product_id === product.id,
@@ -76,12 +96,12 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
         sync.change({ type: "stock_change", id: lot.id, amount: lot.size ?? size ?? 1 });
       }
       row = before ?? {
-        ...{ mode: "in", key: newId(), code, product_id: product.id, size },
+        ...{ mode: "in", key: newId(), code, product_id: product.id, size, variety },
         ...{ lot: lot.id, added: false, listed: [] },
       };
     } else {
       row = {
-        ...{ mode: "in", key: newId(), code, product_id: product.id, size },
+        ...{ mode: "in", key: newId(), code, product_id: product.id, size, variety },
         ...{ lot: newId(), added: true, listed: [] },
       };
       sync.change({
@@ -89,6 +109,7 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
         id: row.lot,
         product_id: product.id,
         place: product.last_place ?? "pantry",
+        variety,
         ...toLot({ quantity: "", count: 1, size }, product),
       });
     }
@@ -107,28 +128,30 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
     ]);
   };
 
-  const throwOut = (code: string, product: Product, size: number | null) => {
-    const taken = takeEmpty(sync.getState().cookbook!.stock, product, size);
+  const throwOut = (code: string, product: Product, size: number | null, variety: string | null) => {
+    const taken = takeEmpty(sync.getState().cookbook!.stock, product, size, variety);
     if (taken) {
       sync.change(taken.change);
     }
     setScanned([
       {
-        ...{ mode: "empty", key: newId(), code, product_id: product.id, size },
+        ...{ mode: "empty", key: newId(), code, product_id: product.id, size, variety },
         undo: taken?.undo ?? null,
       },
       ...scanned,
     ]);
   };
 
-  const use = (code: string, product: Product, size: number | null) => {
+  const use = (code: string, product: Product, size: number | null, variety: string | null) => {
     if (mode === "in") {
-      putIn(code, product, size);
+      putIn(code, product, size, variety);
     } else if (mode === "empty") {
-      throwOut(code, product, size);
+      throwOut(code, product, size, variety);
     } else {
-      setChecking({ product_id: product.id, size });
-      changeSeen(new Set([...seen, `${place}:${product.id}`]));
+      const scan = { product_id: product.id, size, variety };
+      const found = lotsHere(sync.getState().cookbook!.stock, place, scan);
+      setChecking(scan);
+      changeSeen(new Set([...seen, ...found.map((lot) => seenKey(place, lot))]));
     }
   };
 
@@ -137,7 +160,7 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
     const known = now?.barcodes.find((row) => row.id === code);
     const product = now?.products.find((row) => row.id === known?.product_id);
     if (product) {
-      use(code, product, known!.size);
+      use(code, product, known!.size, known!.variety);
     } else {
       setLinking(code);
     }
@@ -201,9 +224,9 @@ export function Scan({ mode = "in" }: { mode?: ScanMode }) {
               <LinkBarcode
                 key={linking}
                 code={linking}
-                onDone={(product, size) => {
+                onDone={(product, size, variety) => {
                   setLinking(null);
-                  use(linking, product, size);
+                  use(linking, product, size, variety);
                 }}
                 onCancel={() => setLinking(null)}
               />
@@ -280,7 +303,10 @@ function PutInRow({ row, product, onUndo, onOther }: RowProps<PutIn>) {
     <li className="put-away">
       <div className="row head">
         <span className="label">
-          <span className="product">{product.name}</span>
+          <span className="product">
+            {product.name}
+            {row.variety && ` (${row.variety})`}
+          </span>
           <span className="person">
             {!row.added
               ? "Stond al in de voorraad"
@@ -345,7 +371,10 @@ function ThrownOutRow({ row, product, onUndo, onOther }: RowProps<ThrownOut>) {
     <li className="put-away">
       <div className="row head">
         <span className="label">
-          <span className="product">{product.name}</span>
+          <span className="product">
+            {product.name}
+            {row.variety && ` (${row.variety})`}
+          </span>
           <span className="person">
             {row.undo ? left : "Stond niet in de voorraad"}
           </span>
@@ -373,7 +402,7 @@ interface CheckProps {
   place: Place;
   seen: ReadonlySet<string>;
   /** What was scanned last. */
-  checking: { product_id: string; size: number | null } | null;
+  checking: Checking | null;
   onPlace: (place: Place) => void;
   onSeen: (keys: ReadonlySet<string>) => void;
 }
@@ -391,17 +420,19 @@ function Check({ place, seen, checking, onPlace, onSeen }: CheckProps) {
   const rows = [...groups]
     .map(([key, lots]) => {
       const product = products.find(({ id }) => id === lots[0]!.product_id);
-      return { key, lots, product, name: product?.name ?? lots[0]!.name ?? "" };
+      const { name, variety } = lots[0]!;
+      const label = product?.name ?? name ?? "";
+      return { key, lots, product, name: variety ? `${label} (${variety})` : label };
     })
     .sort((a, b) => a.name.localeCompare(b.name, "nl"));
   const toSee = rows.filter(({ key }) => !seen.has(key));
   const done = rows.filter(({ key }) => seen.has(key));
 
   const product = products.find(({ id }) => id === checking?.product_id);
-  const lots = here.filter((lot) => lot.product_id === product?.id);
+  const lots = checking ? lotsHere(stock, place, checking) : [];
   const elsewhere = product
     ? PLACES.filter(([value]) =>
-        stock.some((lot) => lot.product_id === product.id && lot.place === value && value !== place),
+        value !== place && lotsHere(stock, value, checking!).length > 0,
       ).map(([value]) => placeName(value).toLowerCase())
     : [];
 
@@ -422,7 +453,10 @@ function Check({ place, seen, checking, onPlace, onSeen }: CheckProps) {
       </div>
       {product && (
         <section aria-label={product.name}>
-          <h2 className="spaced">{product.name}</h2>
+          <h2 className="spaced">
+            {product.name}
+            {checking!.variety && ` (${checking!.variety})`}
+          </h2>
           {lots.length === 0 && (
             <div className="notice">
               <p>
@@ -432,15 +466,18 @@ function Check({ place, seen, checking, onPlace, onSeen }: CheckProps) {
               <button
                 type="button"
                 className="secondary"
-                onClick={() =>
+                onClick={() => {
                   sync.change({
                     type: "stock_add",
                     id: newId(),
                     product_id: product.id,
                     place,
+                    variety: checking!.variety,
                     ...toLot({ quantity: "", count: 1, size: checking!.size }, product),
-                  })
-                }
+                  });
+                  const added = lotsHere(sync.getState().cookbook!.stock, place, checking!);
+                  onSeen(new Set([...seen, ...added.map((lot) => seenKey(place, lot))]));
+                }}
               >
                 {checking!.size === null
                   ? "Toevoegen"

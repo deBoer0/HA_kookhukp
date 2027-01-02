@@ -4,7 +4,7 @@ import { formatStock, parseSize } from "./amounts";
 import { byId, type CookbookRows, type Lot, type Meal, newId, productOf, type Take } from "./model";
 import { Header, Icon, icons, NoData, useShell } from "./shell";
 import { LeftoverFields, newLeftover, toLeftoverOp } from "./Leftovers";
-import { formatRounded, formatTotal, totalOf } from "./lots";
+import { formatRounded, formatTotal, totalOf, varietiesOf } from "./lots";
 import { restsOf } from "./rests";
 
 export function Cook({ id }: { id: string }) {
@@ -34,6 +34,8 @@ interface Row {
 function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
   const { sync, showToast, back } = useShell();
   const [texts, setTexts] = useState<Record<number, string>>({});
+  /** Which pasta, if there are several. */
+  const [varieties, setVarieties] = useState<Record<number, string>>({});
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [leftover, setLeftover] = useState(() => newLeftover(0));
@@ -91,7 +93,11 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
         setProblem(`Hoeveel ${row.line.product.name} is er gebruikt? “${text}” is niet te lezen.`);
         return;
       }
-      for (const lot of row.lots) {
+      const first = varieties[index];
+      const inOrder = [...row.lots].sort(
+        (a, b) => Number(b.variety === first) - Number(a.variety === first),
+      );
+      for (const lot of first ? inOrder : row.lots) {
         const amount = Math.min(wanted, left.get(lot.id)!);
         if (amount > 1e-6) {
           left.set(lot.id, left.get(lot.id)! - amount);
@@ -147,6 +153,8 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
                 const total = formatTotal(row.lots, product);
                 const names = [...new Set(row.lots.map(nameOf))];
                 const rest = restOf(index);
+                const kinds = varietiesOf(row.lots);
+                const isMixed = new Set(row.lots.map((lot) => lot.variety || "")).size > 1;
                 const enough = (totalOf(row.lots) ?? 0) >= (row.line.needed ?? 0) - 1e-6;
                 return (
                   <li key={index} className="take">
@@ -169,6 +177,26 @@ function CookForm({ meal, cookbook }: { meal: Meal; cookbook: CookbookRows }) {
                         }}
                       />
                     </label>
+                    {isMixed && (
+                      <div className="chips" role="group" aria-label={`Welke ${product.name}`}>
+                        {kinds.map((kind) => (
+                          <button
+                            key={kind}
+                            type="button"
+                            className="chip"
+                            aria-pressed={varieties[index] === kind}
+                            onClick={() =>
+                              setVarieties({
+                                ...varieties,
+                                [index]: varieties[index] === kind ? "" : kind,
+                              })
+                            }
+                          >
+                            {kind}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {rest && (
                       <button
                         type="button"

@@ -8,6 +8,7 @@ import {
   readCode,
   readContent,
   readFood,
+  readVariety,
   stillToBuy,
   takeEmpty,
 } from "./scan";
@@ -53,7 +54,7 @@ test("reads what is in a pack", () => {
 test("reads Open Food Facts, whatever is in it", () => {
   const answer = { product_name: "Penne  Rigate", quantity: "500 g ℮", brands: "Barilla, Other" };
   expect(readFood(JSON.stringify({ product: answer }))).toEqual({
-    ...{ name: "Penne Rigate", brand: "Barilla", content: "500 g" },
+    ...{ name: "Penne Rigate", brand: "Barilla", content: "500 g", kinds: [] },
   });
   expect(readFood('{"product": {"product_name": 3}}')).toBeNull();
   expect(readFood('{"status": 0}')).toBeNull();
@@ -63,11 +64,42 @@ test("reads Open Food Facts, whatever is in it", () => {
 
 test("finds our product in the name on the pack", () => {
   const all = [penne, product("ui"), product("volkoren penne"), product("tomaat", { aliases: ["tomaten"] })];
-  const names = (text: string) => matchProducts(all, text).map(({ name }) => name);
+  const names = (text: string) => matchProducts(all, { name: text, kinds: [] }).map(({ name }) => name);
   expect(names("Volkoren Penne Rigate")).toEqual(["volkoren penne", "penne"]);
   expect(names("Gezeefde tomaten")).toEqual(["tomaat"]);
   // Only whole words.
   expect(names("Fruit")).toEqual([]);
+});
+
+test("finds the product that stands for several, by the kind of food", () => {
+  const food = readFood(
+    JSON.stringify({
+      product: {
+        product_name: "Spaghetti Nº5",
+        categories_tags_nl: ["Granen", "en:Pastas and dumplings", "Pasta", "Spaghettis"],
+      },
+    }),
+  )!;
+  const all = [product("granen"), product("pasta"), product("pastasaus")];
+  expect(matchProducts(all, food).map(({ name }) => name)).toEqual(["pasta", "granen"]);
+  const own = [...all, product("spaghetti")];
+  expect(matchProducts(own, food)[0]!.name).toBe("spaghetti");
+  expect(readVariety("Pasta ", product("pasta"))).toBeNull();
+  expect(readVariety(food.name, product("pasta"))).toBe("Spaghetti Nº5");
+});
+
+test("an empty pack is of the variety that was scanned", () => {
+  const lots = [
+    lot("spaghetti", { variety: "Spaghetti", amount: 300, opened: true }),
+    lot("onbekend"),
+    lot("penne", { variety: "Penne" }),
+  ];
+  const from = (rows: Lot[], variety: string | null) =>
+    takeEmpty(rows, penne, 500, variety)!.change;
+  expect(from(lots, "penne")).toMatchObject({ id: "penne" });
+  // What nobody gave a variety can be anything, which is more likely than another one.
+  expect(from(lots.slice(0, 2), "Penne")).toMatchObject({ id: "onbekend" });
+  expect(from(lots, null)).toMatchObject({ id: "onbekend" });
 });
 
 test("an empty pack is the one that was open", () => {
@@ -114,10 +146,10 @@ test("what was bought goes off the list", () => {
 });
 
 test("shows a barcode before the server has it", () => {
-  const known = byId([{ id: "96385074", product_id: "penne", size: 500, removed: false, rev: 4 }]);
+  const known = byId([{ id: "96385074", product_id: "penne", size: 500, variety: "Penne", removed: false, rev: 4 }]);
   const op = { op_id: "1", type: "barcode" as const, id: "96385074" };
-  const after = applyBarcodeOps(known, [{ ...op, product_id: "rijst", size: null }]);
+  const after = applyBarcodeOps(known, [{ ...op, product_id: "rijst", size: null, variety: null }]);
   expect(after.get("96385074")).toMatchObject({ product_id: "rijst", size: null, rev: 4 });
-  const gone = applyBarcodeOps(known, [{ ...op, product_id: null, size: null }]);
+  const gone = applyBarcodeOps(known, [{ ...op, product_id: null, size: null, variety: null }]);
   expect(gone.get("96385074")!.removed).toBe(true);
 });

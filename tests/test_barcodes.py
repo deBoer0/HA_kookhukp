@@ -66,3 +66,22 @@ def test_product_that_does_not_exist(database: Database) -> None:
 def test_refuse_what_is_no_code(database: Database, code: str) -> None:
     """Only whole codes of 8 or 13 digits."""
     assert choose(database, "1", "penne", id=code) == ([], ["1"])
+
+
+def test_variety(database: Database) -> None:
+    """Every pack knows which kind it is, also the part that moves somewhere else."""
+    [row], _ = choose(database, "1", "penne", size=500, variety=" Rigate ")
+    assert row["variety"] == "Rigate"
+    lot = {"id": "a", "product_id": "penne", "size": 500, "amount": 1000}
+    ops = [
+        {"type": "stock_add", **lot, "place": "pantry", "variety": "Rigate"},
+        {
+            **{"type": "stock_move", "id": "a", "new_id": "b"},
+            **{"amount": 500, "place": "fridge"},
+        },
+        {"type": "stock_edit", "id": "a", "variety": None},
+    ]
+    numbered = [{"op_id": f"v{number}", **op} for number, op in enumerate(ops)]
+    assert database.apply_shopping_ops(numbered, "rene")[1] == []
+    varieties = {row["id"]: row["variety"] for row in database.stock.read()}
+    assert varieties == {"a": None, "b": "Rigate"}

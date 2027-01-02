@@ -64,6 +64,7 @@ def test_update_moves_sauces(tmp_path: Path) -> None:
         "ALTER TABLE recipe DROP COLUMN sauces;"
         "ALTER TABLE meal DROP COLUMN leftover;"
         "ALTER TABLE meal DROP COLUMN sauces; DROP TABLE barcode;"
+        "ALTER TABLE stock_lot DROP COLUMN variety;"
         "PRAGMA user_version = 10;"
     )
     database.close()

@@ -134,7 +134,8 @@ def test_update_from_before_there_were_shops(database: Database) -> None:
         "ALTER TABLE shopping_item DROP COLUMN shop_position;"
         "ALTER TABLE product DROP COLUMN shop_id;"
         "ALTER TABLE shopping_item DROP COLUMN shop_id;"
-        "DROP TABLE shop; DROP TABLE barcode; PRAGMA user_version = 12;"
+        "DROP TABLE shop; DROP TABLE barcode;"
+        "ALTER TABLE stock_lot DROP COLUMN variety; PRAGMA user_version = 12;"
     )
     database.close()
     database.open()

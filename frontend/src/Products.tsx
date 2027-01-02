@@ -229,18 +229,18 @@ function ProductBarcodes({ product }: { product: Product }) {
     <>
       <h3>Barcodes</h3>
       <div className="chips">
-        {barcodes.map(({ id, size }) => (
+        {barcodes.map(({ id, size, variety }) => (
           <span key={id} className="chip chosen">
-            {[id, contentOf(size, product)].filter(Boolean).join(" · ")}
+            {[variety, contentOf(size, product), id].filter(Boolean).join(" · ")}
             <button
               type="button"
               aria-label={`Barcode ${id} weghalen`}
               onClick={() => {
-                sync.change({ type: "barcode", id, product_id: null, size: null });
+                sync.change({ type: "barcode", id, product_id: null, size: null, variety: null });
                 showToast({
                   text: "Barcode weggehaald.",
                   undo: () =>
-                    sync.change({ type: "barcode", id, product_id: product.id, size }),
+                    sync.change({ type: "barcode", id, product_id: product.id, size, variety }),
                 });
               }}
             >

@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import { formatStock } from "./amounts";
 import { Field, suggest, Suggestions } from "./fields";
-import { findProduct, type Product } from "./model";
+import { findProduct, type Product, sameName } from "./model";
 import { ensureProduct } from "./purchase";
 import { requestProblem } from "./Recipes";
-import { contentOf, type Food, foodUrl, isOwnOfShop, matchProducts, readContent, readFood } from "./scan";
+import { contentOf, type Food, foodUrl, isOwnOfShop, matchProducts, readContent, readFood, readVariety } from "./scan";
 import { useShell } from "./shell";
 import { decodePage } from "./webpage";
 
 interface Props {
   code: string;
-  onDone: (product: Product, size: number | null) => void;
+  onDone: (product: Product, size: number | null, variety: string | null) => void;
   onCancel: () => void;
 }
 
@@ -21,6 +21,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
   const ownOfShop = isOwnOfShop(code);
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
+  const [variety, setVariety] = useState("");
   const [food, setFood] = useState<Food | null>(null);
   const [looking, setLooking] = useState(!ownOfShop && state.status === "online");
   const [busy, setBusy] = useState(false);
@@ -41,9 +42,10 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
           setLooking(false);
           if (found) {
             setFood(found);
-            const [match] = matchProducts(sync.getState().cookbook?.products ?? [], found.name);
+            const [match] = matchProducts(sync.getState().cookbook?.products ?? [], found);
             setName((typed) => typed || (match?.name ?? found.name));
             setContent((typed) => typed || found.content);
+            setVariety((typed) => typed || found.name);
           }
         });
     }
@@ -78,10 +80,11 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
       const typed = { quantity: content.trim(), count: null, size: null };
       const { product: saved } = await ensureProduct(sync, name.trim(), typed, product);
       const inPack = content.trim() ? readContent(content, saved) : null;
+      const kind = readVariety(variety, saved);
       if (!ownOfShop) {
-        sync.change({ type: "barcode", id: code, product_id: saved.id, size: inPack });
+        sync.change({ type: "barcode", id: code, product_id: saved.id, size: inPack, variety: kind });
       }
-      onDone(saved, inPack);
+      onDone(saved, inPack, kind);
     } catch (err) {
       setProblem(requestProblem((err as { code: string }).code));
       setBusy(false);
@@ -90,7 +93,7 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
 
   const others = (
     product || !name.trim() || (food && name === food.name)
-      ? matchProducts(products, food?.name ?? "")
+      ? matchProducts(products, food ?? { name: "", kinds: [] })
       : suggest(products, name)
   ).filter((other) => other !== product);
 
@@ -137,6 +140,24 @@ export function LinkBarcode({ code, onDone, onCancel }: Props) {
         <Suggestions products={others} onPick={pickProduct} />
         {name.trim() && !product && !looking && (
           <p className="hint">Dit wordt een nieuw product. Een korte naam past het best bij recepten.</p>
+        )}
+        {/* For a new product the name can say it all. */}
+        {name.trim() && (
+          <Field
+            label="Soort (mag leeg)"
+            hint={`Welke ${name.trim()} het is, zie je dan bij Voorraad. Recepten maken geen verschil.`}
+          >
+            {(id) => (
+              <input
+                id={id}
+                placeholder="Bijvoorbeeld penne"
+                value={sameName(variety, name) ? "" : variety}
+                maxLength={200}
+                autoComplete="off"
+                onChange={(event) => setVariety(event.target.value)}
+              />
+            )}
+          </Field>
         )}
         <Field label="Inhoud van één verpakking">
           {(id) => (
